@@ -4,7 +4,7 @@ This page is the single list of what is done, what is next and what is planned. 
 (`README.md`, `CLAUDE.md`, `specs/002-mobile-upscale/progress.md`) must agree with it. Task IDs
 refer to `specs/002-mobile-upscale/tasks.md`, which is the source of truth for 002 progress.
 
-Last updated: 2026-11-24.
+Last updated: 2026-12-04.
 
 ## Status at a Glance
 
@@ -411,6 +411,14 @@ security and code-review lows, then 005.
   [notes](releases/0.5.0.md)). The same day `cookie` 0.18.3 (RUSTSEC-2026-0594, via Tauri,
   `74798f4`) went in after the tag; rmedia uses no private cookies, so the 0.5.0 packages are
   not affected.
+- [x] Dependency upkeep after 0.5.0 (2026-12-02/03, unreleased): Dependabot #42–#51 merged
+  locally with the notices regenerated; `pin-project-lite` 0.2.19 (0.2.17 yanked, `75cedd8`);
+  `tauri` 2.13.0 with its plugins to match `@tauri-apps/api` 2.13.0 (`f4326a0`; gtk-rs and
+  webkit2gtk bindings up a major, same system libraries); `process-wrap` 11 (`10850e9`:
+  Windows creation flags as `u32`; `JobObject` now waits for every process in the job). The
+  Dependabot notices workflow is retired (`964e878`, see the item above). Before the next
+  release: a desktop smoke test on Windows for the Tauri and `process-wrap` changes. CI green on
+  `964e878` (run 47253780993).
 - [ ] Windows code signing with Azure Artifact Signing (US organisation, decided 2026-10-27):
   account and identity validation by the owner, then a signing step in `release.yml`.
 - [ ] Manual desktop QA on Windows hardware (Windows paths and Job Object handling are unverified;
