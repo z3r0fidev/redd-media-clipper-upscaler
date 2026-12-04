@@ -93,7 +93,7 @@ fn build_with(
     #[cfg(windows)]
     {
         wrap.wrap(process_wrap::tokio::JobObject);
-        wrap.wrap(process_wrap::tokio::CreationFlags(windows::Win32::System::Threading::CREATE_NO_WINDOW));
+        wrap.wrap(process_wrap::tokio::CreationFlags(windows::Win32::System::Threading::CREATE_NO_WINDOW.0));
     }
     wrap.wrap(KillOnDrop);
     wrap
