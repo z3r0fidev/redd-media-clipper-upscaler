@@ -403,6 +403,9 @@ security and code-review lows, then 005.
 - [x] Dependabot notices automation (2026-11-13): `dependabot-notices.yml` regenerates
   `THIRD_PARTY_NOTICES.md` on Dependabot's PRs and starts CI; TypeScript 7 is ignored until
   svelte-check supports it.
+  Retired 2026-12-03: GitHub blocks `pull_request_target` in public repositories by default
+  since 2026-12-02; CI now skips the notices check on Dependabot's PRs and the notices are
+  regenerated at merge (`docs/operations/build-and-release.md`).
 - [x] Release `v0.5.0` (005) on 2026-11-23: tag on `1171a0f`, build 45143644104, every package's
   checksum and attestation verified, GitHub release published (unsigned;
   [notes](releases/0.5.0.md)). The same day `cookie` 0.18.3 (RUSTSEC-2026-0594, via Tauri,

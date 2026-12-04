@@ -4,9 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
-  # Started by dependabot-notices.yml after it pushes regenerated notices (a GITHUB_TOKEN push
-  # does not trigger workflows).
-  workflow_dispatch:
+  workflow_dispatch: # run CI by hand on any branch
   schedule:
     - cron: "17 6 * * 1" # weekly: catch new advisories against unchanged code
 
@@ -192,8 +190,10 @@ jobs:
         run: |
           cargo build -p rmedia-cli
           cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --no-fail-fast
+      # Skipped on Dependabot's PRs: they change lockfiles but not the notices, which are
+      # regenerated when the PR is merged; main still runs this check.
       - name: Third-party notices are up to date
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && github.event.pull_request.user.login != 'dependabot[bot]'
         run: |
           cargo xtask notices
           git diff --exit-code -- THIRD_PARTY_NOTICES.md

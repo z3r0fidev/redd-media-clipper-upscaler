@@ -7,7 +7,7 @@ packages. It covers the CI pipeline, the release workflow, the pinned FFmpeg sup
 packaging, third-party notices, and code-signing status.
 
 Authoritative sources: `.github/workflows/ci.yml`, `.github/workflows/release.yml`,
-`.github/dependabot.yml`, `.github/workflows/dependabot-notices.yml`, `deny.toml`, `xtask/src/main.rs`, `xtask/tools.lock.json`,
+`.github/dependabot.yml`, `deny.toml`, `xtask/src/main.rs`, `xtask/tools.lock.json`,
 `apps/desktop/src-tauri/tauri.conf.json`, `licenses/FFMPEG-NOTICE.md`.
 
 For local builds and tests, see the [Development Guide](../developer/development-guide.md). For
@@ -282,15 +282,17 @@ Weekly update PRs for:
 - `npm` in the desktop frontend (`/apps/desktop`). TypeScript 7 is ignored until svelte-check
   supports it (it fails to install with `ERESOLVE`).
 
-Dependabot changes lockfiles but not `THIRD_PARTY_NOTICES.md`, so CI's notices check would fail on
-most bumps. `dependabot-notices.yml` (`pull_request_target`, Dependabot's PRs only) regenerates
-the file, pushes it to the PR branch as `github-actions[bot]` and starts CI with
-`workflow_dispatch` (a push made with `GITHUB_TOKEN` starts no workflows). It runs with a write
-token, so it runs no code from the PR: xtask is built from the base branch first, only the
-PR's Cargo and npm manifests and lockfiles are copied in, `cargo metadata` reads the new crates
-without building them, and npm runs with `--ignore-scripts`. A PR that changes any other file
-is left alone. After that commit Dependabot stops rebasing the PR on its own; comment
-`@dependabot recreate` to get a fresh one.
+Dependabot changes lockfiles but not `THIRD_PARTY_NOTICES.md`, so CI skips its notices check on
+Dependabot's PRs (`ci.yml`, step "Third-party notices are up to date"); the other jobs give the
+PR's real result. Merge Dependabot PRs locally, run `cargo xtask notices`, commit the regenerated
+file, run the checks and push; CI on `main` runs the notices check. Regenerate after the last
+merge, not per PR: two PRs that bump the same crate in different lockfiles leave stale entries
+after a text merge.
+
+Until 2026-12-03 `dependabot-notices.yml` regenerated the file on the PR branch with
+`pull_request_target`. GitHub blocks that event in public repositories by default since
+2026-12-02 (the runs ended in `startup_failure`), and allowing it would need an Actions event
+policy for a workflow with a write token, so it was removed instead.
 
 ## Release Workflow (`release.yml`)
 
