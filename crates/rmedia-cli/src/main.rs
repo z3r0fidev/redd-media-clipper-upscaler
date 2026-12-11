@@ -96,7 +96,8 @@ pub struct ClipArgs {
     pub list_fit_targets: bool,
     #[command(flatten)]
     pub scan: ScanFlags,
-    /// Clip start: 90, 1:30, 00:01:30.500, 1m30s …
+    /// Clip start: 90, 1:30, 00:01:30.500, 1m30s, timecode 00:01:30:12 (drop-frame:
+    /// '00:01:30;12', quoted), or a frame number 2262f …
     #[arg(
         short = 's',
         long,
@@ -313,6 +314,10 @@ impl From<MotionArg> for rmedia_core::upscale::Motion {
 
 #[derive(Debug, Args)]
 pub struct CommonArgs {
+    /// Count timecode from this label instead of the video's own start timecode, or from
+    /// 00:00:00:00 with "none". Quote drop-frame timecode in a shell: '01:00:00;00'.
+    #[arg(long, value_name = "TC|none", value_parser = parse_start_timecode)]
+    pub start_timecode: Option<rmedia_core::request::StartTimecode>,
     /// Output folder (default: a "clips" folder next to each source; "upscaled" for upscale).
     #[arg(short = 'o', long, value_name = "DIR")]
     pub output_dir: Option<PathBuf>,
@@ -358,7 +363,8 @@ pub struct GifArgs {
     pub list_targets: bool,
     #[command(flatten)]
     pub scan: ScanFlags,
-    /// Range start, for every input: 90, 1:30, 00:01:30.500 … [default: the start]
+    /// Range start, for every input: 90, 1:30, 00:01:30.500, timecode 00:01:30:12, or 2262f …
+    /// [default: the start]
     #[arg(short = 's', long, value_name = "TIME", allow_hyphen_values = true)]
     pub start: Option<String>,
     /// Range end (a time, or "end") [default: the end of the video].
@@ -390,6 +396,10 @@ pub struct FitFlags {
     /// smallest size, instead of refusing it.
     #[arg(long)]
     pub fit_allow_trim: bool,
+}
+
+fn parse_start_timecode(s: &str) -> Result<rmedia_core::request::StartTimecode, String> {
+    rmedia_core::request::StartTimecode::parse(s)
 }
 
 fn parse_ts(s: &str) -> Result<rmedia_core::Ts, String> {

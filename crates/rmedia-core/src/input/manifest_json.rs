@@ -7,8 +7,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::plan::{Issue, Severity};
-use crate::request::{BatchRequest, ClipRequest, CutSource, Options, Origin, PartialOptions, SourceRequest};
-use crate::time::{EndRef, EndSpec, TimeRef, Ts};
+use crate::request::{
+    BatchRequest, ClipRequest, CutSource, Options, Origin, PartialOptions, SourceRequest, StartTimecode,
+};
+use crate::time::{EndRef, TimeRef, Ts};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -28,6 +30,9 @@ struct RawVideo {
     /// May be left out when upscaling is on for the video: the whole file is one job.
     #[serde(default)]
     clips: Option<Vec<RawClip>>,
+    /// Count timecode from this label, or `none` (feature 006).
+    #[serde(default)]
+    start_timecode: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -141,10 +146,18 @@ pub fn parse(path: &Path, text: &str, cli: &Options) -> Result<BatchRequest, Vec
                 Err(mut e) => issues.append(&mut e),
             }
         }
+        let start_timecode = match v.start_timecode.as_deref().map(StartTimecode::parse) {
+            None => None,
+            Some(Ok(t)) => Some(t),
+            Some(Err(m)) => {
+                issues.push(issue(path, &format!("{vpath}.start_timecode"), m));
+                None
+            }
+        };
         sources.push(SourceRequest {
             path: resolve(&base, &v.input),
             cuts: CutSource::Clips(clips),
-            start_timecode: None,
+            start_timecode,
             overrides: resolve_dirs(&v.options, &base),
             origin: Origin::JsonPath { file: path.to_path_buf(), path: format!("{vpath}.input") },
         });
@@ -191,15 +204,15 @@ fn clip(file: &Path, jpath: &str, c: RawClip, base: &Path) -> Result<ClipRequest
             end_value(e).map_err(|m| issues.push(issue(file, &format!("{jpath}.end"), m))).ok()
         }
         (None, Some(d)) => duration_value(d)
-            .map(EndSpec::Duration)
+            .map(EndRef::Duration)
             .map_err(|m| issues.push(issue(file, &format!("{jpath}.duration"), m)))
             .ok(),
-        (None, None) => Some(EndSpec::EndOfMedia),
+        (None, None) => Some(EndRef::EndOfMedia),
     };
     match (start, end) {
         (Some(start), Some(end)) if issues.is_empty() => Ok(ClipRequest {
-            start: start.into(),
-            end: EndRef::from(end),
+            start,
+            end,
             name: c.name.filter(|n| !n.trim().is_empty()),
             overrides: resolve_dirs(&c.options, base),
             origin: Origin::JsonPath { file: file.to_path_buf(), path: jpath.to_owned() },
@@ -208,30 +221,31 @@ fn clip(file: &Path, jpath: &str, c: RawClip, base: &Path) -> Result<ClipRequest
     }
 }
 
-/// A position: seconds (number) or the time grammar (string). No `+` (that means a duration).
-fn time(v: &Value) -> Result<Ts, String> {
+/// A position: seconds (number) or the time grammar (string: clock time, timecode or `Nf`). No
+/// `+` (that means a duration).
+fn time(v: &Value) -> Result<TimeRef, String> {
     match v {
         Value::Number(n) => match n.as_f64() {
-            Some(f) if f.is_finite() && f >= 0.0 => Ok(Ts::from_secs_f64(f)),
+            Some(f) if f.is_finite() && f >= 0.0 => Ok(TimeRef::Clock(Ts::from_secs_f64(f))),
             _ => Err(format!("invalid time {n}")),
         },
-        Value::String(s) => Ts::parse(s).map_err(|e| e.to_string()),
+        Value::String(s) => TimeRef::parse(s).map_err(|e| e.to_string()),
         other => Err(format!("expected a time (number of seconds or string), got {other}")),
     }
 }
 
 /// `end`: a number is a position; a string follows the CLI/CSV grammar (`end`, `+DURATION`, time).
-fn end_value(v: &Value) -> Result<EndSpec, String> {
+fn end_value(v: &Value) -> Result<EndRef, String> {
     match v {
-        Value::String(s) => EndSpec::parse(s).map_err(|e| e.to_string()),
-        other => time(other).map(EndSpec::At),
+        Value::String(s) => EndRef::parse(s).map_err(|e| e.to_string()),
+        other => time(other).map(EndRef::At),
     }
 }
 
 /// `duration`: a length; a leading `+` is optional (as in CSV).
-fn duration_value(v: &Value) -> Result<Ts, String> {
+fn duration_value(v: &Value) -> Result<TimeRef, String> {
     match v {
-        Value::String(s) => Ts::parse(s.strip_prefix('+').unwrap_or(s)).map_err(|e| e.to_string()),
+        Value::String(s) => TimeRef::parse(s.strip_prefix('+').unwrap_or(s)).map_err(|e| e.to_string()),
         other => time(other),
     }
 }
@@ -271,6 +285,8 @@ struct OutVideo<'a> {
     input: &'a Path,
     #[serde(skip_serializing_if = "is_empty")]
     options: &'a PartialOptions,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    start_timecode: Option<String>,
     clips: Vec<Value>,
 }
 
@@ -287,6 +303,7 @@ pub fn write(req: &BatchRequest, defaults: &PartialOptions) -> String {
         .map(|s| OutVideo {
             input: &s.path,
             options: &s.overrides,
+            start_timecode: s.start_timecode.as_ref().map(StartTimecode::written),
             clips: s
                 .clips()
                 .iter()
@@ -337,6 +354,7 @@ pub(crate) fn time_ref_value(t: &TimeRef) -> Value {
 mod tests {
     use super::*;
     use crate::request::Mode;
+    use crate::time::EndSpec;
 
     fn s(x: f64) -> Ts {
         Ts::from_secs_f64(x)
@@ -611,5 +629,46 @@ mod tests {
           "clips": [ { "start": 1, "end": 2, "options": { "fit": { "target": "x", "colour": 3 } } } ] } ] }"#;
         let err = parse(Path::new("/m/m.json"), bad, &Options::default()).unwrap_err();
         assert!(err.iter().any(|i| i.message.contains("colour")), "{err:?}");
+    }
+
+    /// Feature 006: timecode and frame numbers in JSON manifests, `start_timecode` per video,
+    /// and a write-and-read round trip.
+    #[test]
+    fn timecode_cells_and_start_timecode() {
+        let text = r#"{"version":1,"videos":[
+            {"input":"a.mov","start_timecode":"01:00:00:00",
+             "clips":[{"start":"01:00:10:00","end":"01:00:20:00"},{"start":"250f","duration":"+150f"},
+                      {"start":12.5,"duration":"00:00:02:00"}]},
+            {"input":"b.mp4","start_timecode":"none","clips":[{"start":"00:01:00;02","end":"end"}]}]}"#;
+        let req = parse(Path::new("/m/j.json"), text, &Options::default()).unwrap();
+        let r = |t: &str| TimeRef::parse(t).unwrap();
+        let a = &req.sources[0];
+        assert_eq!(a.start_timecode, Some(StartTimecode::parse("01:00:00:00").unwrap()));
+        assert_eq!(
+            (&a.clips()[0].start, &a.clips()[0].end),
+            (&r("01:00:10:00"), &EndRef::At(r("01:00:20:00")))
+        );
+        assert_eq!(
+            (&a.clips()[1].start, &a.clips()[1].end),
+            (&TimeRef::Frame(250), &EndRef::Duration(TimeRef::Frame(150)))
+        );
+        assert_eq!(a.clips()[2].end, EndRef::Duration(r("00:00:02:00")));
+        assert_eq!(req.sources[1].start_timecode, Some(StartTimecode::Ignore));
+
+        let again =
+            parse(Path::new("/m/j.json"), &write(&req, &PartialOptions::default()), &Options::default())
+                .unwrap();
+        for (x, y) in req.sources.iter().zip(&again.sources) {
+            assert_eq!(x.start_timecode, y.start_timecode);
+            for (c, d) in x.clips().iter().zip(y.clips()) {
+                assert_eq!((&c.start, &c.end, &c.name), (&d.start, &d.end, &d.name));
+            }
+        }
+
+        let bad = r#"{"version":1,"videos":[{"input":"a.mov","start_timecode":"01:00","clips":[{"start":"1.5f","end":"end"}]}]}"#;
+        let e = parse(Path::new("/m/j.json"), bad, &Options::default()).unwrap_err();
+        let paths: Vec<_> = e.iter().map(|i| i.origin.to_string()).collect();
+        assert!(paths.iter().any(|p| p.ends_with("videos[0].start_timecode")), "{paths:?}");
+        assert!(paths.iter().any(|p| p.ends_with("videos[0].clips[0].start")), "{paths:?}");
     }
 }

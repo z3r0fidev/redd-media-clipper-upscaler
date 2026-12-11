@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use rmedia_core::cutlist::chapters::ChapterSelect;
+use rmedia_core::doctor;
 use rmedia_core::exec::{self, RunConfig};
 use rmedia_core::input::cliplist;
 use rmedia_core::plan::{self, Plan};
@@ -10,7 +11,6 @@ use rmedia_core::request::{
     AudioSel, BatchRequest, ClipRequest, CutSource, MULTI_SOURCE_NAME_TEMPLATE, Options, Origin,
     PartialOptions, SourceRequest, StreamSelection, SubSel,
 };
-use rmedia_core::{EndSpec, Ts, doctor};
 
 use crate::render::{self, Output};
 use crate::{Cli, ClipArgs, CommonArgs, exit};
@@ -113,7 +113,7 @@ pub async fn run(cli: &Cli, args: &ClipArgs) -> u8 {
             .map(|p| SourceRequest {
                 path: absolute(p),
                 cuts: cuts.clone(),
-                start_timecode: None,
+                start_timecode: args.common.start_timecode.clone(),
                 overrides: PartialOptions::default(),
                 origin: Origin::Cli,
             })
@@ -185,24 +185,7 @@ pub async fn execute(
 }
 
 fn single_clip(args: &ClipArgs) -> Result<ClipRequest, String> {
-    let start = args.start.as_deref().unwrap_or("0");
-    let start = Ts::parse(start).map_err(|e| format!("--start: {e}"))?;
-    let end = match (&args.end, &args.duration) {
-        (Some(e), _) => EndSpec::parse(e),
-        (None, Some(d)) => {
-            let d = d.trim();
-            EndSpec::parse(&if d.starts_with('+') { d.to_owned() } else { format!("+{d}") })
-        }
-        (None, None) => Ok(EndSpec::EndOfMedia),
-    }
-    .map_err(|e| format!("--end/--duration: {e}"))?;
-    Ok(ClipRequest {
-        start: start.into(),
-        end: end.into(),
-        name: None,
-        overrides: PartialOptions::default(),
-        origin: Origin::Cli,
-    })
+    super::cli_range(args.start.as_deref(), args.end.as_deref(), args.duration.as_deref())
 }
 
 pub fn options(c: &CommonArgs, mode: rmedia_core::request::Mode, multi_source: bool) -> Options {

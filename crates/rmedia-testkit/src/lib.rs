@@ -118,7 +118,9 @@ pub fn fixture(kind: Fixture) -> PathBuf {
 
 /// The frame numbers drawn by [`FRAME_BARS`], one per decoded frame of `path`'s first video
 /// stream, in order. Each bar is averaged (the strip scaled to 16x1 with area filtering) and
-/// read against mid-grey, so the marker survives a re-encode.
+/// read against mid-grey, so the marker survives a re-encode. Frames pass through as decoded
+/// (`-fps_mode passthrough`): the raw-video output would otherwise duplicate frames to fill
+/// timestamp gaps.
 pub fn read_frame_numbers(path: &Path) -> Vec<u32> {
     let out = Command::new(ffmpeg())
         .args(["-hide_banner", "-loglevel", "error", "-nostdin", "-i"])
@@ -126,6 +128,8 @@ pub fn read_frame_numbers(path: &Path) -> Vec<u32> {
         .args([
             "-map",
             "0:v:0",
+            "-fps_mode",
+            "passthrough",
             "-vf",
             "crop=320:16:0:0,scale=16:1:flags=area,format=gray",
             "-f",

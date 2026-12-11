@@ -42,3 +42,8 @@ Insta snapshots before 006 (20), which must stay unchanged except where a task s
   full parallel load, passes alone in 13 s), it is a load-related failure that predates 006.
 - 2026-12-11, US1: SC-003, a 20-chapter dry run (`Chapters20Mkv`, debug build), took 0.62 s
   (target under 5 s).
+- 2026-12-11, US2: SC-001's frame matrix (`cutlist_frames.rs`), first and last frame of every
+  output decoded from the frame bars: **64 of 64 exact** (8 rates: 23.976, 24, 25, 29.97, 30, 50,
+  59.94, 60; MKV and MP4; accurate and smart; timecode and `Nf`; clip `[2 s + 3 frames, 4 s + 7
+  frames)`), with no half-frame bias. Fast mode starts on the keyframe before (frame 50 for 53).
+  SC-002: the 24-hour drop-frame table round-trips at 29.97 and 59.94 (`drop_frame_24h_table`).

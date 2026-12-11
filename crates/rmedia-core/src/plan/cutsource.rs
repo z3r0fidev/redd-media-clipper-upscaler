@@ -4,8 +4,9 @@
 use super::*;
 use crate::cutlist::CutListReport;
 use crate::cutlist::chapters::{self, ChapterSelect};
+use crate::cutlist::timebase::{ResolveError, TimeBase};
 use crate::request::{CutSource, Options, PartialOptions};
-use crate::time::EndRef;
+use crate::time::{EndRef, TimeRef};
 
 impl Planner<'_> {
     /// Plans every clip of one probed source: its explicit clips now; chapters and cut lists
@@ -13,17 +14,33 @@ impl Planner<'_> {
     pub(super) async fn plan_cuts(&mut self, source: &SourceRequest, media: &MediaInfo, base: &Options) {
         match &source.cuts {
             CutSource::Clips(clips) => {
+                // Timecode and frame numbers resolve against the source; clock-time clips skip
+                // this, so their plans are unchanged (FR-005).
+                let timebase = clips
+                    .iter()
+                    .any(|c| clock(c).is_none())
+                    .then(|| TimeBase::from_probe(media, source.start_timecode.as_ref()));
+                let times = match &timebase {
+                    Some(tb) => match self.frame_times(source, media, tb, clips).await {
+                        Ok(t) => t,
+                        Err(()) => return,
+                    },
+                    None => None,
+                };
                 for (i, clip) in clips.iter().enumerate() {
                     if self.cancel.is_cancelled() {
                         return;
                     }
-                    let Some(at) = clock(clip) else {
-                        self.error(
-                            &clip.origin,
-                            IssueCode::InvalidInput,
-                            "timecode and frame numbers are not supported yet",
-                        );
-                        continue;
+                    let at = match (clock(clip), &timebase) {
+                        (Some(at), _) => at,
+                        (None, Some(tb)) => match resolve_clip(tb, clip, times.as_deref()) {
+                            Ok(at) => at,
+                            Err(e) => {
+                                self.error(&clip.origin, IssueCode::InvalidInput, e.0);
+                                continue;
+                            }
+                        },
+                        (None, None) => unreachable!("a time base is built when a clip needs one"),
                     };
                     let opts = clip.overrides.apply(base);
                     self.plan_clip(source, media, i + 1, clip, at, &opts).await;
@@ -79,7 +96,7 @@ impl Planner<'_> {
                 overrides: PartialOptions::default(),
                 origin: c.origin.clone(),
             };
-            let at = ClockClip { start: c.start, end: EndSpec::At(c.end) };
+            let at = ClockClip { start: c.start, end: EndSpec::At(c.end), written: None, frames: None };
             self.plan_clip(source, media, c.index, &clip, at, base).await;
         }
         self.cut_lists.push(CutListReport {
@@ -99,10 +116,13 @@ impl Planner<'_> {
 }
 
 /// A clip's start and end as clock times, the form `plan_clip` cuts with.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct ClockClip {
     pub start: Ts,
     pub end: EndSpec,
+    /// The start and end as written, when either was timecode or a frame number.
+    pub written: Option<WrittenTimes>,
+    pub frames: Option<FrameNumbers>,
 }
 
 /// The clip's times when both are clock times (or `end`); `None` when either needs the source.
@@ -113,5 +133,120 @@ pub(super) fn clock(clip: &ClipRequest) -> Option<ClockClip> {
         EndRef::Duration(t) => EndSpec::Duration(t.as_clock()?),
         EndRef::EndOfMedia => EndSpec::EndOfMedia,
     };
-    Some(ClockClip { start, end })
+    Some(ClockClip { start, end, written: None, frames: None })
+}
+
+/// Resolves a clip whose start or end is timecode or a frame number (research R1–R3).
+pub(super) fn resolve_clip(
+    tb: &TimeBase,
+    clip: &ClipRequest,
+    times: Option<&[Ts]>,
+) -> Result<ClockClip, ResolveError> {
+    let start = tb.resolve(&clip.start, times)?;
+    let (end, last) = match &clip.end {
+        EndRef::At(r) => {
+            let e = tb.resolve(r, times)?;
+            (EndSpec::At(e.at), Some(e))
+        }
+        // A clock-time length stays a length, as before 006.
+        EndRef::Duration(TimeRef::Clock(d)) => (EndSpec::Duration(*d), None),
+        EndRef::Duration(r) => {
+            let e = tb.resolve_length(r, &start, times)?;
+            (EndSpec::At(e.at), Some(e))
+        }
+        EndRef::EndOfMedia => (EndSpec::EndOfMedia, None),
+    };
+    let end_written = last.as_ref().and_then(|e| e.written.clone());
+    let end_frame = last.as_ref().and_then(|e| e.frame);
+    let refs = start.written.is_some() || end_written.is_some();
+    Ok(ClockClip {
+        start: start.at,
+        end,
+        written: refs.then(|| WrittenTimes { start: start.written.clone(), end: end_written }),
+        frames: refs.then_some(FrameNumbers { start: start.frame, end: end_frame }),
+    })
+}
+
+/// The highest frame a source's clips need the time of, when the source is VFR and any clip
+/// counts frames (`Nf`); `None` when no frame times are needed. With the times read so far
+/// (`times`), a start that isn't a frame number is placed among them; without, it is estimated
+/// from the average rate with room to spare, and [`Planner::frame_times`] reads further when
+/// the estimate falls short (senior review 006 US2 M2).
+fn frames_needed(tb: &TimeBase, clips: &[ClipRequest], times: Option<&[Ts]>) -> Option<u64> {
+    if !tb.vfr {
+        return None;
+    }
+    let (num, den) = tb.rate?;
+    let counts_frames = |c: &ClipRequest| {
+        matches!(c.start, TimeRef::Frame(_))
+            || matches!(&c.end, EndRef::At(TimeRef::Frame(_)) | EndRef::Duration(TimeRef::Frame(_)))
+    };
+    // Where a start that isn't a frame number lands, as a frame index.
+    let index_of = |r: &TimeRef| -> u64 {
+        let at = tb.resolve(r, None).map(|t| t.at).unwrap_or(Ts::ZERO);
+        match times {
+            Some(t) => t.partition_point(|&x| x < at) as u64,
+            None => {
+                ((at.as_secs_f64() * f64::from(num) / f64::from(den) * 1.1).ceil() as u64).saturating_add(16)
+            }
+        }
+    };
+    clips
+        .iter()
+        .filter(|c| counts_frames(c))
+        .flat_map(|c| {
+            let start = match &c.start {
+                TimeRef::Frame(n) => *n,
+                other => index_of(other),
+            };
+            let end = match &c.end {
+                EndRef::At(TimeRef::Frame(m)) => Some(*m),
+                EndRef::Duration(TimeRef::Frame(n)) => Some(start.saturating_add(*n)),
+                _ => None,
+            };
+            [Some(start), end]
+        })
+        .flatten()
+        .max()
+}
+
+impl Planner<'_> {
+    /// The real frame times of a VFR source, read only as far as its clips' frame numbers need
+    /// (research R3). `Err(())` when reading failed or was cancelled (already reported).
+    async fn frame_times(
+        &mut self,
+        source: &SourceRequest,
+        media: &MediaInfo,
+        tb: &TimeBase,
+        clips: &[ClipRequest],
+    ) -> Result<Option<Vec<Ts>>, ()> {
+        let Some(mut n) = frames_needed(tb, clips, None) else {
+            return Ok(None);
+        };
+        loop {
+            match crate::smart::keyframes::frame_times_until(self.tools, media, n, self.cancel).await {
+                Ok(t) => {
+                    // Fewer than asked: the whole video was read. Otherwise check the estimate.
+                    let at_end = (t.len() as u64) <= n;
+                    match frames_needed(tb, clips, Some(&t)) {
+                        Some(need) if !at_end && need >= t.len() as u64 => n = need.max(n.saturating_mul(2)),
+                        _ => return Ok(Some(t)),
+                    }
+                }
+                Err(crate::error::Error::Cancelled) => return Err(()),
+                Err(crate::error::Error::InvalidInput(m)) => {
+                    self.error(&source.origin, IssueCode::InvalidInput, m);
+                    return Err(());
+                }
+                Err(e) => {
+                    self.error(
+                        &source.origin,
+                        IssueCode::ProbeFailed,
+                        format!("reading the frame times: {e}"),
+                    );
+                    return Err(());
+                }
+            }
+        }
+    }
 }

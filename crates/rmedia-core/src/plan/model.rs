@@ -107,6 +107,22 @@ pub struct JobCommand {
     pub args: Vec<OsString>,
 }
 
+/// A clip's start and end as the user wrote them (contracts/json-output.md › `written`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct WrittenTimes {
+    pub start: Option<String>,
+    pub end: Option<String>,
+}
+
+/// A clip's start and end frame numbers (contracts/json-output.md › `frames`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct FrameNumbers {
+    pub start: Option<u64>,
+    pub end: Option<u64>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct PlannedJob {
@@ -128,6 +144,14 @@ pub struct PlannedJob {
     /// Where the clip came from (feature 006): the command line, a list line, a manifest path,
     /// a chapter or an EDL event.
     pub origin: crate::request::Origin,
+    /// The start and end as written, when either was timecode or a frame number (feature 006).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub written: Option<WrittenTimes>,
+    /// The 0-based frame numbers of the start and end, when either was timecode or a frame number.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub frames: Option<FrameNumbers>,
     pub warnings: Vec<String>,
     /// The warnings that have a code, with it (empty for clip and upscale jobs).
     #[serde(skip_serializing_if = "Vec::is_empty")]

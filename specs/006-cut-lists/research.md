@@ -236,6 +236,16 @@ the wrong times in the dry run (FR-017).
 - `requested` and the output name show the exact frame time.
 - A clock time and a frame reference that land on the same frame give the same frames.
 
+**Measured 2026-12-11 (T025, T029): the bias isn't needed.** With each frame resolved to its
+exact start, rounded down to the microsecond, and no bias anywhere, SC-001's matrix gives the
+requested frames in all 64 cases: 8 rates (23.976 to 60) in MKV and MP4, accurate and smart, by
+timecode and by `Nf`. So the bias and the smart tolerance were not added; `requested`, the
+ffmpeg-facing fields and smart cut all use the exact time, as clock times do. The matrix
+(`core-tests/cutlist_frames.rs`) guards this: if an engine or container change ever breaks it,
+the bias is the fix to reach for. One 004 limitation shows up on the way: 29.97 fps MKV stores
+millisecond times that alternate 33 and 34 ms, so smart cut reads it as variable frame rate and
+cuts in accurate mode (still frame-exact).
+
 **Alternatives considered**
 - Rounding to the nearest millisecond. Rejected by FR-002.
 - Seeking by frame with `select=gte(n,N)`. Rejected: it decodes from the start of the file and

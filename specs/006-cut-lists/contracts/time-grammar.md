@@ -42,5 +42,12 @@ desktop's time fields) the grammar below applies. Rows 1–6 are today's grammar
 - Timecode → frame `n` (R1), minus the start timecode's frames (R2; `--start-timecode` overrides)
   → `n · den / num` seconds, rounded down to the microsecond.
 - `Nf` → `n · den / num`; on VFR sources, the `n`-th frame's presentation time (R3).
-- A duration in timecode or frames is a length: the start timecode isn't subtracted.
+- A duration in timecode or frames is a length: the start timecode isn't subtracted. A length
+  in timecode takes `:` only: drop-frame labels (`;`) are positions, so `+00:01:00;02` is refused
+  with the reason (exit 3).
+- On VFR sources a length in frames counts real frames from the first frame shown at or after the
+  start, whatever form the start takes.
+- The rate: ffprobe's `r_frame_rate` and `avg_frame_rate`, each snapped to an NTSC rate (23.976,
+  29.97, 47.952, 59.94, 119.88) when within 0.05%; the first when the two agree within 0.05%,
+  otherwise the average. So a 29.97 file whose `r_frame_rate` reads 30/1 counts at 29.97.
 - Frame-exact cut boundaries: [research.md](../research.md) R5.

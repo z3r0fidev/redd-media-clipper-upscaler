@@ -104,6 +104,16 @@ impl Output {
                 j.requested.end,
                 cut_origin(&j.origin).map(|o| format!("  {o}")).unwrap_or_default()
             );
+            if let Some(w) = &j.written {
+                // The times as written, when timecode or frame numbers (contracts/cli.md).
+                let side = |t: &Option<String>, f: Option<u64>| match (t, f) {
+                    (Some(t), Some(f)) => format!("{t} (frame {f})"),
+                    (Some(t), None) => t.clone(),
+                    (None, _) => "-".to_owned(),
+                };
+                let f = j.frames.unwrap_or(rmedia_core::plan::FrameNumbers { start: None, end: None });
+                println!("     as written: {} → {}", side(&w.start, f.start), side(&w.end, f.end));
+            }
             if let Some(p) = j.predicted()
                 && p.start != j.requested.start
             {
@@ -487,6 +497,12 @@ fn job_doc(j: &PlannedJob) -> Value {
     };
     if let Some(p) = j.predicted() {
         m.insert("predicted".into(), json!(p));
+    }
+    if let Some(w) = &j.written {
+        m.insert("written".into(), json!(w));
+    }
+    if let Some(f) = &j.frames {
+        m.insert("frames".into(), json!(f));
     }
     if !j.notices.is_empty() {
         m.insert("notices".into(), json!(j.notices));

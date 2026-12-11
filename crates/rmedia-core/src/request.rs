@@ -371,6 +371,30 @@ pub enum StartTimecode {
     Ignore,
 }
 
+impl StartTimecode {
+    /// Parses `--start-timecode` or a manifest's `start_timecode`: timecode, or `none`.
+    pub fn parse(s: &str) -> Result<StartTimecode, String> {
+        if s.trim().eq_ignore_ascii_case("none") {
+            return Ok(StartTimecode::Ignore);
+        }
+        match crate::time::TimeRef::parse(s) {
+            Ok(crate::time::TimeRef::Timecode(t)) => Ok(StartTimecode::Tc(t)),
+            _ => Err(format!(
+                "start timecode \"{}\" is not timecode (HH:MM:SS:FF, or HH:MM:SS;FF for drop-frame), or none",
+                crate::cutlist::display_safe(s.trim())
+            )),
+        }
+    }
+
+    /// As written (`none` for [`StartTimecode::Ignore`]).
+    pub fn written(&self) -> String {
+        match self {
+            StartTimecode::Tc(t) => t.to_string(),
+            StartTimecode::Ignore => "none".into(),
+        }
+    }
+}
+
 /// The single normalized input form for planning.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct BatchRequest {

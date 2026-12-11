@@ -100,3 +100,25 @@ pub async fn check_tiers(
     .await;
     if ctrl_c.token.is_cancelled() { Err(crate::exit::CANCELLED) } else { Ok(()) }
 }
+
+/// The clip from `-s/-e/-d`: clock times, timecode or frame numbers (feature 006), resolved
+/// against each source when planned.
+pub fn cli_range(
+    start: Option<&str>,
+    end: Option<&str>,
+    duration: Option<&str>,
+) -> Result<rmedia_core::request::ClipRequest, String> {
+    use rmedia_core::request::{ClipRequest, Origin, PartialOptions};
+    use rmedia_core::time::{EndRef, TimeRef};
+    let start = TimeRef::parse(start.unwrap_or("0")).map_err(|e| format!("--start: {e}"))?;
+    let end = match (end, duration) {
+        (Some(e), _) => EndRef::parse(e),
+        (None, Some(d)) => {
+            let d = d.trim();
+            EndRef::parse(&if d.starts_with('+') { d.to_owned() } else { format!("+{d}") })
+        }
+        (None, None) => Ok(EndRef::EndOfMedia),
+    }
+    .map_err(|e| format!("--end/--duration: {e}"))?;
+    Ok(ClipRequest { start, end, name: None, overrides: PartialOptions::default(), origin: Origin::Cli })
+}

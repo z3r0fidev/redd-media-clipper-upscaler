@@ -24,3 +24,39 @@ Scope: `14e5d82..35a9c35` (foundation T008–T011 and US1). Reviewers: `senior-c
 
 Checks after the fixes: core unit tests 350, `cutlist_us1` 6, `probe_006` 4, CLI 82 (chapters 11), clippy
 clean, MinGW Windows check clean. CI on Linux and Windows: waiting for the push.
+
+## US2 notes, 2026-12-11
+
+- **004 limitation (not 006):** 29.97 fps MKV smart cuts fall back to accurate mode with reason
+  `VFR`. MKV stores millisecond times, so the frame spacing alternates 33 and 34 ms, and smart
+  cut's even-spacing check (`frame_duration`, slack 2 µs) reads it as variable. Output is still
+  frame-exact (accurate). A fix would allow the container's time-base rounding in that check.
+  Roadmap candidate; not needed for 006.
+- The half-frame bias (R5) was not added: the frame matrix is exact without it (research R5).
+
+## US2 story review (T033), 2026-12-11
+
+Scope: `git diff bd75853` (US2: timecode, frame numbers, `--start-timecode`). Reviewers:
+`security-auditor`, `senior-code-reviewer` (read-only).
+
+| # | From | Severity | Finding | Outcome |
+|---|---|---|---|---|
+| S2-M1 | security | Medium | `frame_times_until` had no overall cap: `99999999f` on a (claimed) VFR file scanned the whole file, one ffprobe per minute, every time kept in memory, with an O(frames) count per chunk | Fixed: stops past 5,000,000 frames or 30 s (like the keyframe index) with "use timecode or a clock time" (`INVALID_INPUT`, exit 3); the count runs only once enough frames are known |
+| S2-M2 | security | Medium | An empty 60 s chunk ended the scan even when the duration was known, so a slideshow or a paused screen capture gave a false "past the last frame" | Fixed: an empty chunk ends the scan only without a duration (as the keyframe index does) |
+| S2-L3 | security | Low | `TimeError` echoed cut-list text, escapes included, to the terminal | Fixed: the input is shown through `display_safe`; test `errors_echo_the_input_without_escapes` |
+| S2-L4 | security | Low | `frames_needed` could overflow `+ 16` on absurd times and rates | Fixed: saturating add |
+| S2-L5 | security | Low | `frame_to_timecode` truncated frames above 65,535 per second | Fixed: clamped |
+| C2-H1 | senior | High | `TimeBase::from_probe` chose `r_frame_rate` 30/1 over a 29.97 average: the 0.1% gap sits on the 0.1% tolerance (float `0.000999…`), so drop-frame was refused and cuts drifted a frame per 1000 | Fixed: both rates snapped first, then compared within 0.05% (`choose_rate`, test `the_rate_is_chosen_after_snapping`) |
+| C2-M2 | senior | Medium | `frames_needed` under-read on VFR: a timecode start with an `Nf` length counted from frame 0, and a clock start used a ×1.1 estimate | Fixed: the read retries with a doubled bound until it covers every clip or reaches the end; an `Nf` length on VFR counts real frames from the start's first frame (test `vfr_lengths_in_frames_after_any_start`) |
+| C2-M3 | senior | Medium | The frame matrix was narrow (one pair, 6 s files) | Fixed: 30 consecutive starts on a 90 kHz TS starting at one hour, and a drop-frame cut across a minute boundary, checked frame by frame |
+| C2-M4 | senior | Medium | A drop-frame length (`-d 00:01:00;00`) went through label rules | Fixed: refused with the reason; documented in `contracts/time-grammar.md` |
+| C2-L5 | senior | Low | CSV `start_timecode`: a blank cell on one row of a video and a value on another | Kept, documented: a per-video setting, so a blank cell takes the value of the video's other rows (spreadsheet-friendly); two different values are an error. The rule is now in `contracts/manifest.md` |
+| C2-L6 | senior | Low | `frame_times_in_chunks` counted with `range().count()` per chunk | Fixed with S2-M1; the 1–2 B-frames a last chunk misses sit after every counted frame (comment added) |
+| C2-L7 | senior | Low | `SNAP` lacked 47.952 and 119.88 | Fixed |
+| C2-L8 | senior | Low | "past the last frame" could hint more | Kept: the message already gives the frame count |
+| T033-1 | found while testing C2-M3 | High (pre-existing since 0.1.0) | An MP4 with a timecode track (camera footage) failed every fast, accurate and smart clip: `-map_metadata 0` copied the `timecode` tag, the muxer added a `tmcd` track and the stream-count check refused the output. The copied tag was also stale (the source's first frame, not the clip's) | Fixed: clips, smart joins, fit encodes and trimmed upscales drop the `timecode` tag; clip verification counts media streams only, as upscale's already did (test `sources_with_a_timecode_track_cut_in_every_mode`). Writing the clip's own start timecode instead is a roadmap candidate |
+
+CI run 48816433271 (bd75853, US1): every job passed except `ubuntu-24.04, distro ffmpeg 6.1`,
+where `offset_video_keeps_chapters_on_the_container_timeline` read a video start of 0. ffmpeg
+6.1 ignores `-itsoffset` on lavfi inputs, so the fixture had no offset; it now shifts the video
+with `setpts` (checked on 6.1 and the bundled engine). Test-only; no product change.

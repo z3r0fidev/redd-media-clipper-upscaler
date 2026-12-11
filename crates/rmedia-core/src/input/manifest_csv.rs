@@ -7,12 +7,12 @@ use crate::gif::timing;
 use crate::input::manifest_json::{time_ref_value, time_value};
 use crate::plan::{Issue, Severity};
 use crate::request::{
-    BatchRequest, ClipRequest, CutSource, Mode, Options, Origin, PartialOptions, SourceRequest,
+    BatchRequest, ClipRequest, CutSource, Mode, Options, Origin, PartialOptions, SourceRequest, StartTimecode,
 };
-use crate::time::{EndRef, EndSpec, TimeRef, Ts};
+use crate::time::{EndRef, TimeRef, Ts};
 use crate::upscale::{MAX_CRF, PartialUpscale};
 
-const COLUMNS: [&str; 34] = [
+const COLUMNS: [&str; 35] = [
     "input",
     "start",
     "end",
@@ -47,6 +47,7 @@ const COLUMNS: [&str; 34] = [
     "fit_max_size",
     "fit_max_length",
     "fit_allow_trim",
+    "start_timecode",
 ];
 
 /// Columns a plain 001 manifest has; the `upscale_*` and `gif_*` ones are written only when
@@ -58,7 +59,9 @@ const GIF_COLUMNS: usize = CLIP_COLUMNS + 6;
 const GIF_END: usize = GIF_COLUMNS + 16;
 /// Where the `fit*` columns start (feature 005, after `smart_fallback`).
 const FIT_COLUMNS: usize = GIF_END + 1;
-const _: () = assert!(FIT_COLUMNS + 4 == COLUMNS.len());
+/// `start_timecode` (feature 006): per video, after the `fit*` columns.
+const TC_COLUMN: usize = FIT_COLUMNS + 4;
+const _: () = assert!(TC_COLUMN + 1 == COLUMNS.len());
 /// `mode`'s place among the clip columns.
 const MODE_COLUMN: usize = 5;
 
@@ -125,7 +128,8 @@ pub fn parse(path: &Path, text: &str, cli: &Options) -> Result<BatchRequest, Vec
     let c_up: Vec<Option<usize>> = COLUMNS[CLIP_COLUMNS..GIF_COLUMNS].iter().map(|c| col(c)).collect();
     let c_gif: Vec<Option<usize>> = COLUMNS[GIF_COLUMNS..GIF_END].iter().map(|c| col(c)).collect();
     let c_smart = col("smart_fallback");
-    let c_fit: Vec<Option<usize>> = COLUMNS[FIT_COLUMNS..].iter().map(|c| col(c)).collect();
+    let c_fit: Vec<Option<usize>> = COLUMNS[FIT_COLUMNS..TC_COLUMN].iter().map(|c| col(c)).collect();
+    let c_tc = col("start_timecode");
 
     let mut sources: Vec<SourceRequest> = Vec::new();
     for record in rdr.records() {
@@ -160,13 +164,13 @@ pub fn parse(path: &Path, text: &str, cli: &Options) -> Result<BatchRequest, Vec
         .apply(cli);
         let upscaling = on.upscale.is_some() || on.gif.is_some() || on.fit.is_some();
         let no_times = get(c_start).is_none() && get(c_end).is_none() && get(c_dur).is_none();
-        let start = match get(c_start).map(Ts::parse) {
+        let start = match get(c_start).map(TimeRef::parse) {
             Some(Ok(t)) => Some(t),
             Some(Err(e)) => {
                 row_issues.push(format!("start: {e}"));
                 None
             }
-            None if no_times && upscaling => Some(Ts::ZERO),
+            None if no_times && upscaling => Some(TimeRef::Clock(Ts::ZERO)),
             None => {
                 row_issues.push("start is empty".into());
                 None
@@ -177,13 +181,28 @@ pub fn parse(path: &Path, text: &str, cli: &Options) -> Result<BatchRequest, Vec
                 row_issues.push("give either end or duration, not both".into());
                 None
             }
-            (Some(e), None) => EndSpec::parse(e).map_err(|e| row_issues.push(format!("end: {e}"))).ok(),
-            (None, Some(d)) => Ts::parse(d.trim_start_matches('+'))
-                .map(EndSpec::Duration)
+            (Some(e), None) => EndRef::parse(e).map_err(|e| row_issues.push(format!("end: {e}"))).ok(),
+            (None, Some(d)) => TimeRef::parse(d.trim_start_matches('+'))
+                .map(EndRef::Duration)
                 .map_err(|e| row_issues.push(format!("duration: {e}")))
                 .ok(),
-            (None, None) => Some(EndSpec::EndOfMedia),
+            (None, None) => Some(EndRef::EndOfMedia),
         };
+        let start_timecode = match get(c_tc).map(StartTimecode::parse) {
+            None => None,
+            Some(Ok(t)) => Some(t),
+            Some(Err(e)) => {
+                row_issues.push(format!("start_timecode: {e}"));
+                None
+            }
+        };
+        // A per-video setting: a blank cell takes the video's value from its other rows, and two
+        // different values are an error (contracts/manifest.md).
+        if let (Some(tc), Some(s)) = (&start_timecode, sources.iter().find(|s| s.path == input))
+            && s.start_timecode.as_ref().is_some_and(|t| t != tc)
+        {
+            row_issues.push("start_timecode differs from an earlier row for this video".into());
+        }
         let mode = match get(c_mode).map(str::to_ascii_lowercase).as_deref() {
             None => None,
             Some("fast") => Some(Mode::Fast),
@@ -208,8 +227,8 @@ pub fn parse(path: &Path, text: &str, cli: &Options) -> Result<BatchRequest, Vec
             continue;
         }
         let clip = ClipRequest {
-            start: start.expect("checked").into(),
-            end: end.expect("checked").into(),
+            start: start.expect("checked"),
+            end: end.expect("checked"),
             name: get(c_name).map(str::to_owned),
             overrides: PartialOptions {
                 mode,
@@ -228,11 +247,14 @@ pub fn parse(path: &Path, text: &str, cli: &Options) -> Result<BatchRequest, Vec
                 if let CutSource::Clips(c) = &mut s.cuts {
                     c.push(clip);
                 }
+                if s.start_timecode.is_none() {
+                    s.start_timecode = start_timecode;
+                }
             }
             None => sources.push(SourceRequest {
                 path: input,
                 cuts: CutSource::Clips(vec![clip]),
-                start_timecode: None,
+                start_timecode,
                 overrides: PartialOptions::default(),
                 origin: Origin::Line { file: path.to_path_buf(), line },
             }),
@@ -597,7 +619,11 @@ pub fn write(req: &BatchRequest) -> String {
         columns.extend(&COLUMNS[GIF_COLUMNS..GIF_END]);
     }
     if fits {
-        columns.extend(&COLUMNS[FIT_COLUMNS..]);
+        columns.extend(&COLUMNS[FIT_COLUMNS..TC_COLUMN]);
+    }
+    let timecodes = req.sources.iter().any(|s| s.start_timecode.is_some());
+    if timecodes {
+        columns.push(COLUMNS[TC_COLUMN]);
     }
     let mut w = csv::Writer::from_writer(Vec::new());
     let _ = w.write_record(&columns);
@@ -653,6 +679,9 @@ pub fn write(req: &BatchRequest) -> String {
             if fits {
                 row.extend(fit_row(o.fit.as_ref()));
             }
+            if timecodes {
+                row.push(s.start_timecode.as_ref().map(StartTimecode::written).unwrap_or_default());
+            }
             let _ = w.write_record(row.iter().map(|c| guard(c).into_owned()));
         }
     }
@@ -662,6 +691,7 @@ pub fn write(req: &BatchRequest) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::time::EndSpec;
 
     fn s(x: f64) -> Ts {
         Ts::from_secs_f64(x)
@@ -1035,5 +1065,40 @@ mod tests {
         for c in 0..3 {
             assert_eq!(fit_of(&again, 0, c), fit_of(&a, 0, c), "round trip, clip {c}");
         }
+    }
+
+    /// Feature 006: timecode and frame numbers in CSV cells, the `start_timecode` column, and a
+    /// write-and-read round trip.
+    #[test]
+    fn timecode_cells_and_start_timecode() {
+        let text = "input,start,end,duration,name,start_timecode\n\
+                    /v/a.mov,01:00:10:00,01:00:20:00,,x,01:00:00:00\n\
+                    /v/a.mov,250f,,+150f,y,\n\
+                    /v/b.mp4,00:01:00;02,end,,,none\n";
+        let req = parse(Path::new("/m/j.csv"), text, &Options::default()).unwrap();
+        let r = |t: &str| TimeRef::parse(t).unwrap();
+        let a = &req.sources[0];
+        assert_eq!(a.start_timecode, Some(StartTimecode::parse("01:00:00:00").unwrap()));
+        assert_eq!(a.clips()[0].start, r("01:00:10:00"));
+        assert_eq!(a.clips()[1].end, EndRef::Duration(TimeRef::Frame(150)));
+        assert_eq!(req.sources[1].start_timecode, Some(StartTimecode::Ignore));
+
+        let written = write(&req);
+        assert!(written.lines().next().unwrap().ends_with(",start_timecode"), "{written}");
+        let again = parse(Path::new("/m/j.csv"), &written, &Options::default()).unwrap();
+        for (x, y) in req.sources.iter().zip(&again.sources) {
+            assert_eq!(x.start_timecode, y.start_timecode);
+            for (c, d) in x.clips().iter().zip(y.clips()) {
+                assert_eq!((&c.start, &c.end, &c.name), (&d.start, &d.end, &d.name));
+            }
+        }
+        // Without any start timecode the column isn't written (0.5.0 exports unchanged).
+        let plain =
+            parse(Path::new("/m/j.csv"), "input,start,end\n/v/a.mp4,1,2\n", &Options::default()).unwrap();
+        assert!(!write(&plain).contains("start_timecode"));
+
+        let clash = "input,start,end,start_timecode\n/v/a.mov,0,1,01:00:00:00\n/v/a.mov,1,2,02:00:00:00\n";
+        let e = parse(Path::new("/m/j.csv"), clash, &Options::default()).unwrap_err();
+        assert!(e[0].message.contains("differs"), "{e:?}");
     }
 }

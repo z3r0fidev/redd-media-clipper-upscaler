@@ -367,7 +367,8 @@ pub struct TimeError {
 
 impl TimeError {
     fn new(input: &str, reason: &'static str) -> Self {
-        TimeError { input: input.to_owned(), reason }
+        // The text can come from a third-party cut list: no escapes reach the terminal.
+        TimeError { input: crate::cutlist::display_safe(input).into_owned(), reason }
     }
 }
 
@@ -476,6 +477,13 @@ fn parse_units(s: &str) -> Option<Ts> {
 
 #[cfg(test)]
 mod tests {
+    /// Security review 006 US2 L3: an invalid time from a cut list is echoed without escapes.
+    #[test]
+    fn errors_echo_the_input_without_escapes() {
+        let e = super::TimeRef::parse("\u{1b}[2J12x").unwrap_err().to_string();
+        assert!(!e.contains('\u{1b}') && e.contains("12x"), "{e:?}");
+    }
+
     /// Security review 006 M1: a hostile chapter time formats without overflowing.
     #[test]
     fn the_largest_time_formats_without_overflow() {
@@ -504,6 +512,7 @@ mod tests {
             ("01:30,5", 90.5),
             ("00:01:30", 90.0),
             ("00:01:30.500", 90.5),
+            ("00:01:30.50", 90.5),
             ("00:01:30,500", 90.5),
             ("1:00:00", 3600.0),
             ("90:00", 5400.0),

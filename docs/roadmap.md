@@ -378,6 +378,14 @@ security and code-review lows, then 005.
     uncached keyframe scans run at once (others wait, cancellable); the seam check's packet scan
     reads line by line (no 16 MiB limit). Also from the Windows owner checks: an end on the
     video's end copies the last GOP instead of re-encoding it. Not in a release yet.
+28. **Smart cut on 29.97 fps MKV** (found 2026-12-11 in 006's frame matrix): MKV stores
+    millisecond times, so 29.97 frames are 33 or 34 ms apart and smart cut's even-spacing check
+    reads the video as variable frame rate; it falls back to accurate mode (still frame-exact).
+    Allow the container's time-base rounding in that check. `specs/006-cut-lists/progress.md`.
+29. **A clip's own start timecode** (from 006 T033): clips now drop the source's `timecode`
+    tag (copied, it labelled the clip with the source's first frame, and on MP4 it made every
+    clip of camera footage fail). Writing the clip's real start timecode instead needs the
+    output's actual first frame per mode (fast starts on a keyframe).
 
 ## Release and Project Housekeeping
 

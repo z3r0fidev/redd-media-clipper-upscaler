@@ -4,7 +4,7 @@ use std::path::Path;
 
 use crate::plan::{Issue, Severity};
 use crate::request::{ClipRequest, Origin, PartialOptions};
-use crate::time::{EndSpec, Ts};
+use crate::time::{EndRef, TimeRef};
 
 /// Reads and parses a clip list file.
 pub fn load(path: &Path) -> Result<Vec<ClipRequest>, Vec<Issue>> {
@@ -32,8 +32,8 @@ pub fn parse(path: &Path, text: &str) -> Result<Vec<ClipRequest>, Vec<Issue>> {
         }
         match parse_line(line) {
             Ok((start, end, name)) => clips.push(ClipRequest {
-                start: start.into(),
-                end: end.into(),
+                start,
+                end,
                 name,
                 overrides: PartialOptions::default(),
                 origin: Origin::Line { file: path.to_path_buf(), line: line_no },
@@ -112,14 +112,14 @@ fn is_decimal_comma(s: &str, i: usize) -> bool {
     colon_ss && digits_after == 3 && ends_ok
 }
 
-fn parse_line(line: &str) -> Result<(Ts, EndSpec, Option<String>), String> {
+fn parse_line(line: &str) -> Result<(TimeRef, EndRef, Option<String>), String> {
     let (start_s, rest) = next_field(line);
     let (end_s, rest) = next_field(rest);
     if end_s.is_empty() {
         return Err(format!("missing end after \"{start_s}\" (use END, +DURATION or end)"));
     }
-    let start = Ts::parse(start_s).map_err(|e| e.to_string())?;
-    let end = EndSpec::parse(end_s).map_err(|e| e.to_string())?;
+    let start = TimeRef::parse(start_s).map_err(|e| e.to_string())?;
+    let end = EndRef::parse(end_s).map_err(|e| e.to_string())?;
     // The name is the rest of the line; a single leading comma separator is dropped.
     let name = rest.trim_start();
     let name = name.strip_prefix(',').unwrap_or(name).trim();
@@ -130,6 +130,7 @@ fn parse_line(line: &str) -> Result<(Ts, EndSpec, Option<String>), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::time::{EndSpec, Ts};
 
     fn s(x: f64) -> Ts {
         Ts::from_secs_f64(x)
@@ -202,5 +203,22 @@ mod tests {
     #[test]
     fn empty_list_is_an_error() {
         assert!(parse(Path::new("c.txt"), "# nothing\n\n").is_err());
+    }
+
+    /// Feature 006: timecode and frame numbers in clip lists (contracts/time-grammar.md).
+    #[test]
+    fn timecode_and_frame_numbers() {
+        use crate::time::{EndRef, TimeRef};
+        let got = ok("00:00:01:00 00:00:02:00 tc\n10f +150f\n00:01:00;02 end\n1:30 500f frames end\n");
+        let r = |t: &str| TimeRef::parse(t).unwrap();
+        assert_eq!(got[0].0, r("00:00:01:00"));
+        assert_eq!((&got[0].1, got[0].2.as_deref()), (&EndRef::At(r("00:00:02:00")), Some("tc")));
+        assert_eq!((&got[1].0, &got[1].1), (&TimeRef::Frame(10), &EndRef::Duration(TimeRef::Frame(150))));
+        assert_eq!((&got[2].0, &got[2].1), (&r("00:01:00;02"), &EndRef::EndOfMedia));
+        assert_eq!((&got[3].0, &got[3].1), (&TimeRef::Clock(s(90.0)), &EndRef::At(TimeRef::Frame(500))));
+        // The decimal-comma rule is unchanged.
+        assert_eq!(ok("00:01:30,500 00:01:31,000")[0].0, TimeRef::Clock(s(90.5)));
+        let e = parse(Path::new("c.txt"), "12.5f 20f\n").unwrap_err();
+        assert!(e[0].message.contains("12.5f"), "{e:?}");
     }
 }

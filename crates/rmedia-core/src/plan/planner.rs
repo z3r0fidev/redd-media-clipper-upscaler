@@ -77,6 +77,7 @@ impl Planner<'_> {
         opts: &crate::request::Options,
     ) {
         let origin = &clip.origin;
+        let at_refs = (at.written.clone(), at.frames);
         let mut warnings = Vec::new();
 
         // --- upscaling (feature 002) ---------------------------------------------------------
@@ -567,6 +568,8 @@ impl Planner<'_> {
             disposition,
             requested,
             origin: origin.clone(),
+            written: at_refs.0,
+            frames: at_refs.1,
             warnings,
             notices,
             smart,

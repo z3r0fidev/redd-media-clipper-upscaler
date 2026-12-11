@@ -40,7 +40,9 @@ file use its own `file:line`.
 New optional columns, after the existing ones: `chapters`, `cut_list`, `cut_list_kind`,
 `edl_source`, `start_timecode`. A row with `chapters` (`all` or a number selection) or `cut_list`
 expands to that video's clips; it must leave `start`, `end`, `duration` and `name` empty (an
-error with the line otherwise). Clip rows' time cells take the new forms.
+error with the line otherwise). Clip rows' time cells take the new forms. `start_timecode` is
+per video: a blank cell takes the value another row of that video gives (`none` included), and
+two different values for one video are an error with the line.
 
 Both writers (`manifest_json::write` and the CSV writer) write a time as the text the user wrote
 (`TimeRef::written()`), and write `chapters`, `cut_list`, `start_timecode` and `from`.

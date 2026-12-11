@@ -265,6 +265,10 @@ pub async fn keyframes_in_chunks(
 
 /// [`frame_times_until`] reads this much of the file per ffprobe call.
 const FRAME_TIMES_CHUNK: Ts = Ts::from_micros(60_000_000);
+/// [`frame_times_until`] stops after this many frames (about 46 hours at 30 fps)…
+pub const MAX_FRAME_TIMES: usize = 5_000_000;
+/// …or after this long, like the whole-file keyframe index.
+pub const MAX_FRAME_TIMES_TIME: Duration = MAX_INDEX_TIME;
 
 /// The presentation times (user time, sorted) of the first video stream's frames, read from the
 /// start until frame `n` (0-based) is known: at least `n + 1` times, or every frame when the file
@@ -294,9 +298,20 @@ pub async fn frame_times_in_chunks(
     let end = media.duration.map(|d| d + media.start_time);
     let mut times = std::collections::BTreeSet::new();
     let mut from = zero;
+    let started = Instant::now();
+    let too_many = || {
+        Error::InvalidInput(format!(
+            "counting frames this far into a variable-frame-rate video takes too long (over {MAX_FRAME_TIMES} \
+             frames or {} s); use timecode or a clock time",
+            MAX_FRAME_TIMES_TIME.as_secs()
+        ))
+    };
     loop {
         if cancel.is_cancelled() {
             return Err(Error::Cancelled);
+        }
+        if times.len() > MAX_FRAME_TIMES || started.elapsed() > MAX_FRAME_TIMES_TIME {
+            return Err(too_many());
         }
         let to = from + chunk;
         // Every chunk after the first seeks a little early (as the whole-file index does); the
@@ -334,8 +349,16 @@ pub async fn frame_times_in_chunks(
         let past_end = raw.iter().all(|p| p.pts.or(p.dts).is_none_or(|t| t < from));
         times.extend(raw.iter().filter_map(|p| p.pts).filter(|&t| t >= zero).map(|t| t - zero));
         // Every frame shown before `to` has been read (a packet is decoded before it is shown).
-        let known = times.range(..to - zero).count() as u64;
-        let at_end = past_end || end.is_some_and(|e| to >= e);
+        // The chunk's last packets can miss a B-frame or two shown just before `to`; they come
+        // after every frame counted here, so the indices stay right (senior review 006 US2 L6).
+        // Counted only once enough frames could be known, so dense files stay linear.
+        let known = if times.len() as u64 > n { times.range(..to - zero).count() as u64 } else { 0 };
+        // Without a duration, an empty chunk is the end; with one, a gap (a slideshow, a pause in a
+        // screen capture) is not (security review 006 US2 M2).
+        let at_end = match end {
+            Some(e) => to >= e,
+            None => past_end,
+        };
         if known > n || at_end {
             let mut v: Vec<Ts> = times.into_iter().collect();
             if !at_end {

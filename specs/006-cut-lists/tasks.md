@@ -335,7 +335,7 @@ first and last frame of each output against the request. Story 2's scenarios 1â€
   - the 0.1% rate tolerance;
   - a duration in timecode doesn't subtract the start timecode;
   - `at` is rounded down to the microsecond.
-- [ ] T025 [P] [US2] `core-tests/cutlist_frames.rs`, the SC-001 matrix. For every
+- [X] T025 [P] [US2] `core-tests/cutlist_frames.rs`, the SC-001 matrix. For every
   `RateMatrix(rate, container)`:
   - cut `[2 s + 3 frames, 4 s + 7 frames)`, written as timecode and as `Nf`, in accurate and
     smart modes;
@@ -343,13 +343,15 @@ first and last frame of each output against the request. Story 2's scenarios 1â€
   - fast mode starts on the keyframe at or before the requested frame (the existing rule);
   - `VfrMp4` with `Nf` uses the real frame times.
 
+  Done 2026-12-11 (`core-tests/cutlist_frames.rs`). The frame reader passes frames through as decoded (`-fps_mode passthrough`); without it, raw-video output duplicated frames at timestamp gaps and looked like smart-cut duplicates. The R5 copy-only case runs on 29.97 MP4 and 25 fps MKV/MP4 (29.97 MKV falls back, see T029). The "MKV keyframe 1 ms early" case is moot for the same reason.
+
   Then the research R5 cases:
   - smart cut with `N` on a keyframe, at the start and at the end, gives copy-only parts and the
     same `copied_share` as the equal clock time;
   - an MKV keyframe stored 1 ms early doesn't move `k1`;
   - `requested` and the output name hold the exact frame time;
   - a clock time and an `Nf` that land on the same frame give the same frames.
-- [ ] T026 [P] [US2] `core-tests/cutlist_us2.rs`:
+- [X] T026 [P] [US2] `core-tests/cutlist_us2.rs`:
   - `Tc2997Df` `-s '01:01:00;02'` starts on frame 1800, and `'01:01:00;00'` is refused with the
     reason;
   - `Tc25Ndf` from `01:00:10:00` starts at 10 s (the MKV upper-case tag), and
@@ -359,7 +361,7 @@ first and last frame of each output against the request. Story 2's scenarios 1â€
     existing "has no video stream" message (scenario 7);
   - a JSON and a CSV manifest with timecode cells resolve against each source's own rate, and
     the manifest's `start_timecode` is honoured (scenario 6).
-- [ ] T027 [P] [US2] `cli-tests/timecode.rs`:
+- [X] T027 [P] [US2] `cli-tests/timecode.rs`:
   - `-s 00:00:10:12 -e 00:00:20:00 --dry-run --json` gives `written` and `frames {262, 500}`;
   - DF at 25 fps gives exit 3;
   - `-s 00:01:30.50` is still 90.5 s;
@@ -368,14 +370,14 @@ first and last frame of each output against the request. Story 2's scenarios 1â€
 
 ### Implementation for User Story 2
 
-- [ ] T028 [US2] `core/plan/cutsource.rs`:
+- [X] T028 [US2] `core/plan/cutsource.rs`:
   - build each source's `TimeBase` once, with `SourceRequest.start_timecode`;
   - resolve `TimeRef::Timecode` and `Frame`, fetching VFR frame times only when a `Frame` needs
     them;
   - map each `ResolveError` to an `INVALID_INPUT` issue with the clip's origin;
   - keep `written` and `frames` on `PlannedJob` (`core/plan/model.rs`), and add them to
     `cli/render.rs` `job_doc` (contracts/json-output.md).
-- [ ] T029 [US2] Frame-exact boundaries, following the revised research R5:
+- [X] T029 [US2] Frame-exact boundaries, following the revised research R5:
   - in `core/plan/planner.rs` `plan_clip`, apply the half-frame bias only to `input_seek`,
     `output_seek`, `trim` and the duration, for clips whose start or end came from a timecode or
     frame. `requested`, naming, `whole`, `expected_video` and the fit length keep the exact
@@ -384,7 +386,9 @@ first and last frame of each output against the request. Story 2's scenarios 1â€
     otherwise today's `SLACK`), used in `k1`, `head`, `tail`, `frames_between` and `to_end`;
   - in `core/smart/args.rs`, apply the bias to the head and tail `Part.span` boundaries;
   - clock-time clips are byte-identical (T004).
-- [ ] T030 [US2] Make the inputs and writers accept the new forms:
+
+  Done 2026-12-11 without code: T025's matrix measured 64 of 64 cases exact with no bias and no smart tolerance (research R5, "Measured"). The matrix guards it. One 004 limitation recorded in progress.md: 29.97 fps MKV smart-cuts in accurate mode (millisecond times read as VFR).
+- [X] T030 [US2] Make the inputs and writers accept the new forms:
   - `core/input/cliplist.rs` parses its fields with `TimeRef::parse`/`EndRef::parse`; the
     decimal-comma rule is unchanged;
   - `manifest_json.rs` keeps string cells as `TimeRef` (numbers stay seconds) and adds
@@ -392,16 +396,22 @@ first and last frame of each output against the request. Story 2's scenarios 1â€
   - `manifest_csv.rs` handles timecode in time cells and adds a `start_timecode` column;
   - both writers write `TimeRef::written()`;
   - each parser gets table tests for the new forms, plus a write-and-read round trip.
-- [ ] T031 [US2] `cli/main.rs`: add `--start-timecode TC|none` on `clip`, `upscale` and `gif`.
+- [X] T031 [US2] `cli/main.rs`: add `--start-timecode TC|none` on `clip`, `upscale` and `gif`.
   `cli/commands/clip.rs`, `upscale.rs` and `gif.rs` parse `-s/-e/-d` with `TimeRef`/`EndRef` and
   set `SourceRequest.start_timecode`. Document in the help that DF timecode must be quoted in a
   shell (`;`).
-- [ ] T032 [US2] Make T021â€“T027 pass. Record the frame-matrix results in `validation.md`.
-- [ ] T033 [US2] Story review:
+
+  Done 2026-12-11. `--start-timecode` is in `CommonArgs` (clip, upscale, gif); `upscale` cuts the whole video, so it has no time references for it to affect. `-s/-e/-d` parsing is shared (`commands::cli_range`).
+- [X] T032 [US2] Make T021â€“T027 pass. Record the frame-matrix results in `validation.md`.
+
+  Done 2026-12-11. Frame matrix: 64/64 (validation.md).
+- [X] T033 [US2] Story review:
   - run `senior-code-reviewer` (with R5 and the smart tolerance as focus) and `security-auditor`
     (the packet-reading ffprobe calls and their cancellation);
   - run the MinGW Windows check, and CI on Linux and Windows;
   - record the findings in `progress.md`, and fix every high and medium finding.
+
+  Done 2026-12-11 (`progress.md`, "US2 story review"): security (two mediums, three lows) and senior (one high, three mediums, four lows) all fixed or documented; one pre-existing high found while testing (MP4 timecode tracks failed every clip) fixed. Clippy, the MinGW check, 738 workspace + 35 desktop tests and 55 UI tests pass; CI runs after the push.
 
 ---
 

@@ -135,6 +135,11 @@ pub enum Fixture {
     /// 320x240, 6 s, keyframes every 25 frames, sine AAC, at `Rate` in `Container`. Every frame
     /// carries its number as 16 bars across the top 16 rows ([`crate::read_frame_numbers`]).
     RateMatrix(Rate, Container),
+    /// `RateMatrix(R2997, …)` as MPEG-TS (90 kHz times) whose timestamps start at one hour.
+    BarsOffsetTs,
+    /// 320x240 @ 29.97 fps, 62 s, MP4 with frame bars and the start timecode `01:00:00;00`, so
+    /// a drop-frame cut can cross the one-minute boundary.
+    Bars2997Df,
 }
 
 impl Fixture {
@@ -197,6 +202,8 @@ impl Fixture {
             Fixture::Tc2997Df => "tc2997df.mp4",
             Fixture::Tc25Ndf => "tc25ndf.mkv",
             Fixture::RateMatrix(r, c) => leak(format!("rate-{}.{}", r.id(), c.ext())),
+            Fixture::BarsOffsetTs => "bars-offset.ts",
+            Fixture::Bars2997Df => "bars2997df.mp4",
         }
     }
 
@@ -249,6 +256,16 @@ impl Fixture {
             Fixture::Tc2997Df => timecode_args("30000/1001", 75, "01:00:00;00", "mp4"),
             Fixture::Tc25Ndf => timecode_args("25", 15, "01:00:00:00", "matroska"),
             Fixture::RateMatrix(r, c) => rate_matrix_args(r, c),
+            Fixture::BarsOffsetTs => {
+                let mut a = bars_args(Rate::R2997, 6, &[]);
+                a.extend(["-output_ts_offset", "3600", "-f", "mpegts"]);
+                a
+            }
+            Fixture::Bars2997Df => {
+                let mut a = bars_args(Rate::R2997, 62, &["-timecode", "01:00:00;00"]);
+                a.extend(["-f", "mp4"]);
+                a
+            }
             Fixture::FitBusy => fit_args(30, Some(2)),
             Fixture::FitNoAudio => fit_args(30, None),
             Fixture::FitSurround => fit_args(10, Some(6)),
@@ -1113,9 +1130,6 @@ pub(super) fn chapter_args(
 ) -> Vec<&'static str> {
     let leak = |s: String| -> &'static str { Box::leak(s.into_boxed_str()) };
     let mut a = Vec::new();
-    if let Some(off) = video_offset {
-        a.extend(["-itsoffset", off]);
-    }
     a.extend(["-f", "lavfi", "-i", leak(format!("testsrc2=size={size}:rate=25:duration={secs}"))]);
     if audio {
         a.extend(["-f", "lavfi", "-i", leak(format!("sine=frequency=440:duration={secs}"))]);
@@ -1126,6 +1140,10 @@ pub(super) fn chapter_args(
         a.extend(["-map", "1:a"]);
     }
     a.extend(["-map_metadata", meta, "-map_chapters", meta]);
+    // The video starts late. A filter, not `-itsoffset`: ffmpeg 6.1 ignores that on lavfi inputs.
+    if let Some(off) = video_offset {
+        a.extend(["-vf", leak(format!("setpts=PTS+{off}/TB"))]);
+    }
     a.extend(["-c:v", "libx264", "-preset", "veryfast", "-g", "50", "-pix_fmt", "yuv420p"]);
     if audio {
         a.extend(["-c:a", "aac"]);
@@ -1199,16 +1217,30 @@ impl Container {
 pub const FRAME_BARS: &str = "format=yuv420p,geq=lum='if(lt(Y,16),if(mod(floor(N/pow(2,floor(X/20))),2),235,16),p(X,Y))':cb='p(X,Y)':cr='p(X,Y)'";
 
 fn rate_matrix_args(r: Rate, c: Container) -> Vec<&'static str> {
+    let mut a = bars_args(r, 6, &[]);
+    a.extend([
+        "-f",
+        match c {
+            Container::Mkv => "matroska",
+            Container::Mp4 => "mp4",
+        },
+    ]);
+    a
+}
+
+/// testsrc2 with [`FRAME_BARS`] at `r` for `secs`, keyframes every 25 frames, sine AAC, and
+/// `extra` output options; the caller adds the format.
+fn bars_args(r: Rate, secs: u32, extra: &[&'static str]) -> Vec<&'static str> {
     let (n, d) = r.fraction();
-    vec![
+    let mut a = vec![
         "-f",
         "lavfi",
         "-i",
-        leak(format!("testsrc2=size=320x240:rate={n}/{d}:duration=6")),
+        leak(format!("testsrc2=size=320x240:rate={n}/{d}:duration={secs}")),
         "-f",
         "lavfi",
         "-i",
-        "sine=frequency=440:duration=6",
+        leak(format!("sine=frequency=440:duration={secs}")),
         "-vf",
         FRAME_BARS,
         "-c:v",
@@ -1225,12 +1257,9 @@ fn rate_matrix_args(r: Rate, c: Container) -> Vec<&'static str> {
         "yuv420p",
         "-c:a",
         "aac",
-        "-f",
-        match c {
-            Container::Mkv => "matroska",
-            Container::Mp4 => "mp4",
-        },
-    ]
+    ];
+    a.extend(extra);
+    a
 }
 
 /// A small video at `rate` with a start timecode, in `format`.

@@ -6,7 +6,7 @@ use rmedia_core::request::{
     BatchRequest, ClipRequest, CutSource, Mode, Origin, PartialOptions, SourceRequest,
 };
 use rmedia_core::upscale::estimate::human_bytes;
-use rmedia_core::{EndSpec, Ts, doctor, plan, settings};
+use rmedia_core::{doctor, plan, settings};
 use serde_json::json;
 
 use super::clip::{absolute, execute, options};
@@ -54,7 +54,7 @@ pub async fn run(cli: &Cli, args: &GifArgs) -> u8 {
             .map(|p| SourceRequest {
                 path: absolute(p),
                 cuts: CutSource::Clips(vec![range.clone()]),
-                start_timecode: None,
+                start_timecode: args.common.start_timecode.clone(),
                 overrides: PartialOptions::default(),
                 origin: Origin::Cli,
             })
@@ -111,23 +111,7 @@ fn usage_error(args: &GifArgs) -> Option<String> {
 
 /// The range from -s/-e/-d (the whole video by default).
 fn range(args: &GifArgs) -> Result<ClipRequest, String> {
-    let start = args.start.as_deref().map_or(Ok(Ts::ZERO), Ts::parse).map_err(|e| format!("--start: {e}"))?;
-    let end = match (&args.end, &args.duration) {
-        (Some(e), _) => EndSpec::parse(e),
-        (None, Some(d)) => {
-            let d = d.trim();
-            EndSpec::parse(&if d.starts_with('+') { d.to_owned() } else { format!("+{d}") })
-        }
-        (None, None) => Ok(EndSpec::EndOfMedia),
-    }
-    .map_err(|e| format!("--end/--duration: {e}"))?;
-    Ok(ClipRequest {
-        start: start.into(),
-        end: end.into(),
-        name: None,
-        overrides: PartialOptions::default(),
-        origin: Origin::Cli,
-    })
+    super::cli_range(args.start.as_deref(), args.end.as_deref(), args.duration.as_deref())
 }
 
 /// `--list-targets [--json]`: built-in and user targets, plus any invalid user target files.

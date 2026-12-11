@@ -44,7 +44,22 @@ impl std::error::Error for ResolveError {}
 
 /// Rates that timecode treats specially, snapped to when a stored rate is within 0.05% of them
 /// (containers store 29.97 as rounded time bases; 30/1 is 0.1% away and stays 30).
-const SNAP: [(u32, u32); 3] = [(24000, 1001), (30000, 1001), (60000, 1001)];
+const SNAP: [(u32, u32); 5] = [(24000, 1001), (30000, 1001), (48000, 1001), (60000, 1001), (120000, 1001)];
+
+/// The rate timecode and frames count with, from ffprobe's `r_frame_rate` (`base`) and
+/// `avg_frame_rate` (`avg`), both snapped first. The base rate when the two agree within 0.05%
+/// (constant frame rate); otherwise the average. So a 29.97 video whose base rate reads 30/1
+/// counts at 29.97 (the two are 0.1% apart), while a 30 fps one whose average reads 29.99 (a
+/// dropped frame, a rounded duration) stays at 30 (senior review 006 US2 H1).
+pub fn choose_rate(base: Option<(u32, u32)>, avg: Option<(u32, u32)>) -> Option<(u32, u32)> {
+    match (reduce(base).map(snap), reduce(avg).map(snap)) {
+        (Some(b), Some(a)) => {
+            let ratio = (f64::from(b.0) * f64::from(a.1)) / (f64::from(b.1) * f64::from(a.0));
+            Some(if b == a || (ratio - 1.0).abs() < 0.0005 { b } else { a })
+        }
+        (b, a) => a.or(b),
+    }
+}
 
 fn snap(rate: (u32, u32)) -> (u32, u32) {
     let r = f64::from(rate.0) / f64::from(rate.1);
@@ -73,16 +88,7 @@ impl TimeBase {
     /// within 0.1% (constant frame rate), otherwise the average. `start` overrides the file's tag.
     pub fn from_probe(media: &MediaInfo, start: Option<&StartTimecode>) -> TimeBase {
         let video = media.first_video();
-        let rate = video.and_then(|v| {
-            let (base, avg) = (reduce(v.r_frame_rate), reduce(v.frame_rate));
-            match (base, avg) {
-                (Some(b), Some(a)) => {
-                    let ratio = (f64::from(b.0) * f64::from(a.1)) / (f64::from(b.1) * f64::from(a.0));
-                    Some(if (ratio - 1.0).abs() <= 0.001 { b } else { a })
-                }
-                (b, a) => a.or(b),
-            }
-        });
+        let rate = video.and_then(|v| choose_rate(v.r_frame_rate, v.frame_rate));
         let start = match start {
             Some(StartTimecode::Tc(t)) => Ok(Some(t.clone())),
             Some(StartTimecode::Ignore) => Ok(None),
@@ -194,27 +200,33 @@ impl TimeBase {
                 self.rate()?;
                 *n
             }
+            // A length counts frames; drop-frame labels are positions (senior review 006 US2 M4).
+            TimeRef::Timecode(tc) if tc.drop => {
+                return Err(ResolveError(format!(
+                    "{tc}: a length counts frames, so write it with ':' before the frames (drop-frame \
+                     labels with ';' are positions)"
+                )));
+            }
             TimeRef::Timecode(tc) => self.timecode_frames(tc, false)?,
         };
         let written = r.written().map(|w| format!("+{w}"));
-        // The start's frame: as written, or the first frame at or after a clock-time start.
-        let first = match (start.frame, frame_times.filter(|_| self.vfr)) {
-            (Some(k), _) => Some(k),
-            (None, Some(times)) => Some(times.partition_point(|&t| t < start.at) as u64),
-            (None, None) => None,
-        };
-        let at = match first {
-            Some(k) if self.vfr || start.frame.is_some() => {
-                let end =
-                    k.checked_add(frames).ok_or_else(|| ResolveError("the length is too long".into()))?;
-                match r {
-                    TimeRef::Timecode(_) => self.frame_time(end)?,
-                    _ => self.time_of_frame(end, frame_times)?,
-                }
+        let end_of =
+            |k: u64| k.checked_add(frames).ok_or_else(|| ResolveError("the length is too long".into()));
+        let (at, frame) = match (r, frame_times.filter(|_| self.vfr)) {
+            // VFR, counted in real frames: from the first frame shown at or after the start.
+            (TimeRef::Frame(_), Some(times)) => {
+                let end = end_of(times.partition_point(|&t| t < start.at) as u64)?;
+                (self.time_of_frame(end, Some(times))?, Some(end))
             }
-            _ => start.at + self.frame_time(frames)?,
+            // Constant rate from a frame: exact frame times.
+            _ if !self.vfr && start.frame.is_some() => {
+                let end = end_of(start.frame.expect("checked"))?;
+                (self.frame_time(end)?, Some(end))
+            }
+            // Otherwise the length at the (nominal) rate, added to the start.
+            _ => (start.at + self.frame_time(frames)?, None),
         };
-        Ok(ResolvedTime { at, frame: first.map(|k| k + frames), written })
+        Ok(ResolvedTime { at, frame, written })
     }
 
     /// The start timecode as written, for reports.
@@ -309,7 +321,7 @@ pub fn frame_to_timecode(n: u64, nominal: u32, drop: bool) -> Timecode {
         ((secs / 3600) % 24) as u8,
         ((secs / 60) % 60) as u8,
         (secs % 60) as u8,
-        frames as u16,
+        u16::try_from(frames).unwrap_or(u16::MAX),
         drop && dropped_per_minute(nominal).is_some(),
     )
 }
@@ -481,6 +493,31 @@ mod tests {
         let base = tb((25, 1), Some("01:00:00;00"));
         assert!(at(&base, "01:00:01:00").unwrap_err().0.contains("start timecode"));
         assert!(at(&base, "25f").is_ok());
+    }
+
+    /// Senior review 006 US2 H1: ffprobe's base and average rates, as real files report them.
+    #[test]
+    fn the_rate_is_chosen_after_snapping() {
+        let pick = |b, a| choose_rate(Some(b), Some(a));
+        assert_eq!(pick((30, 1), (30000, 1001)), Some((30000, 1001)), "a 29.97 file whose base reads 30");
+        assert_eq!(pick((24, 1), (24000, 1001)), Some((24000, 1001)));
+        assert_eq!(pick((60, 1), (60000, 1001)), Some((60000, 1001)));
+        assert_eq!(pick((30, 1), (2999, 100)), Some((30, 1)), "a 30 fps file with a dropped frame");
+        assert_eq!(pick((30000, 1001), (2997, 100)), Some((30000, 1001)));
+        assert_eq!(pick((60, 1), (25, 1)), Some((25, 1)), "VFR: the average");
+        assert_eq!(choose_rate(None, Some((25, 1))), Some((25, 1)));
+        assert_eq!(choose_rate(Some((25, 1)), None), Some((25, 1)));
+        assert_eq!(choose_rate(Some((0, 1)), Some((25, 0))), None);
+        assert_eq!(TimeBase::new(Some((48000, 1001)), false, Ok(None)).nominal, Some(48));
+    }
+
+    #[test]
+    fn drop_frame_lengths_are_refused() {
+        let base = tb((30000, 1001), None);
+        let start = at(&base, "00:00:10;00").unwrap();
+        let e = base.resolve_length(&TimeRef::parse("00:01:00;02").unwrap(), &start, None).unwrap_err();
+        assert!(e.0.contains("a length counts frames"), "{e}");
+        assert!(base.resolve_length(&TimeRef::parse("00:01:00:02").unwrap(), &start, None).is_ok());
     }
 
     #[test]
