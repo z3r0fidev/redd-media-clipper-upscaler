@@ -24,6 +24,11 @@ for Reddit (003). Spec-driven via Spec Kit.
 - **005 budgeted Reddit video** (released as 0.5.0 on 2026-11-23; specified 2026-11-19: `specs/005-budgeted-reddit-video/spec.md`;
   limits as of 2026-11-13 in `research/10`; planned 2026-11-19: `--fit TARGET`, two-pass x264 with
   a VBV ceiling, measured before commit (research R1); tasks 2026-11-19: T001–T047, MVP = US1 (T001–T022)).
+- **006 cut lists** (next, 0.6.0; specified 2026-12-06, clarified and planned 2026-12-10:
+  `specs/006-cut-lists/`): chapters, YouTube chapter text, CMX3600 EDL, LosslessCut CSV, SMPTE
+  timecode (`;` only for drop-frame) and `1234f` frame numbers feeding the existing clip pipeline;
+  `--list-kind`, `--chapters`, `--edl-source`, `--start-timecode`; exit 5 = `NO_CHAPTERS`. Next: `/speckit-tasks`.
+- Session handoff: `docs/handoff.md` (rewritten at every session close).
 - 005 progress: T001–T047 done (47/47) (Phases 1–2, US1, the MVP: `rmedia clip --fit` works, under the cap,
   repeatable (research R13), with retries; US2: length refusals and trims, the size ladder,
   `BUDGET_UNREACHABLE` with `min_cap`, HDR tone-map, fps caps; US3: the dry-run line and JSON
@@ -66,5 +71,5 @@ for Reddit (003). Spec-driven via Spec Kit.
 - Commits: Conventional Commits.
 
 <!-- SPECKIT START -->
-Active plan: specs/005-budgeted-reddit-video/plan.md
+Active plan: specs/006-cut-lists/plan.md
 <!-- SPECKIT END -->

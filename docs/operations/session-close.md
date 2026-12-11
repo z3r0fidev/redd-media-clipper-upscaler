@@ -111,7 +111,26 @@ pgrep -a 'ffmpeg|rmedia|cargo|vite|tauri|Xvfb'    # expect nothing from this ses
 Stop leftovers by PID. Never use `pkill -f` with a pattern that also matches your own
 command line. Stop background shells and agents. Remove scratch files outside the repo.
 
-## 6. Hand Off
+## 6. Write the Handoff File
+
+Rewrite [`docs/handoff.md`](../handoff.md) for this session, so the next session (or another
+agent) can start from it alone. It replaces the previous handoff; git history and the Obsidian
+session logs keep the earlier ones. It has these six sections, in this order:
+
+| Section | What it says |
+|---|---|
+| 1. Goal | What the session set out to do, and the feature or release it serves |
+| 2. Current status | Where that work stands now: done, in progress, blocked; CI and release state |
+| 3. Files involved | The files created or changed, and the ones the next step will need |
+| 4. What changed | The decisions and changes made, with commit hashes |
+| 5. What failed and why | Every failed run, check, command or approach, with its cause; "Nothing failed" when that is true |
+| 6. Next steps | In order; the first matches the first item of `Next Tasks.md` and the roadmap |
+
+Date the file (`Last updated: YYYY-MM-DD`), commit it with the other docs in step 4 (or in its
+own `docs: update the handoff` commit when it is written after the push), and link it from the
+Obsidian session log.
+
+## 7. Report
 
 End with a short report:
 
