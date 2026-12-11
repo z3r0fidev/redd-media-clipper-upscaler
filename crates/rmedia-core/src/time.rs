@@ -273,6 +273,13 @@ impl TimeRef {
     }
 }
 
+/// A clock time equals the same `Ts` (comparisons in code and tests written before 006).
+impl PartialEq<Ts> for TimeRef {
+    fn eq(&self, t: &Ts) -> bool {
+        self.as_clock() == Some(*t)
+    }
+}
+
 impl From<Ts> for TimeRef {
     fn from(t: Ts) -> Self {
         TimeRef::Clock(t)
@@ -307,6 +314,17 @@ impl EndRef {
             EndRef::At(t) => t.written(),
             EndRef::Duration(t) => t.written().map(|w| format!("+{w}")),
             EndRef::EndOfMedia => None,
+        }
+    }
+}
+
+/// An end of clock times equals the same `EndSpec`.
+impl PartialEq<EndSpec> for EndRef {
+    fn eq(&self, e: &EndSpec) -> bool {
+        match (self, e) {
+            (EndRef::At(a), EndSpec::At(b)) | (EndRef::Duration(a), EndSpec::Duration(b)) => a == b,
+            (EndRef::EndOfMedia, EndSpec::EndOfMedia) => true,
+            _ => false,
         }
     }
 }

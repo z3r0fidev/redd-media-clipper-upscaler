@@ -118,7 +118,13 @@ fn range(args: &GifArgs) -> Result<ClipRequest, String> {
         (None, None) => Ok(EndSpec::EndOfMedia),
     }
     .map_err(|e| format!("--end/--duration: {e}"))?;
-    Ok(ClipRequest { start, end, name: None, overrides: PartialOptions::default(), origin: Origin::Cli })
+    Ok(ClipRequest {
+        start: start.into(),
+        end: end.into(),
+        name: None,
+        overrides: PartialOptions::default(),
+        origin: Origin::Cli,
+    })
 }
 
 /// `--list-targets [--json]`: built-in and user targets, plus any invalid user target files.

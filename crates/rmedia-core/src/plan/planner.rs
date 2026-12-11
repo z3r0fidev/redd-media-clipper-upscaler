@@ -66,8 +66,16 @@ impl Planner<'_> {
             if self.cancel.is_cancelled() {
                 return;
             }
+            let Some(at) = cutsource::clock(clip) else {
+                self.error(
+                    &clip.origin,
+                    IssueCode::InvalidInput,
+                    "timecode and frame numbers are not supported yet",
+                );
+                continue;
+            };
             let opts = clip.overrides.apply(&base);
-            self.plan_clip(source, &media, i + 1, clip, &opts).await;
+            self.plan_clip(source, &media, i + 1, clip, at, &opts).await;
         }
     }
 
@@ -77,6 +85,7 @@ impl Planner<'_> {
         media: &MediaInfo,
         index: usize,
         clip: &ClipRequest,
+        at: cutsource::ClockClip,
         opts: &crate::request::Options,
     ) {
         let origin = &clip.origin;
@@ -129,7 +138,7 @@ impl Planner<'_> {
             },
             None => None,
         };
-        let whole = clip.start == Ts::ZERO && clip.end == EndSpec::EndOfMedia;
+        let whole = at.start == Ts::ZERO && at.end == EndSpec::EndOfMedia;
         // Named like a whole-video upscale unless the user named the clip (names stay distinct).
         let whole_video = whole && clip.name.is_none();
         // Upscaling and GIF export always re-encode, so they cut like accurate mode (and `mode`
@@ -156,29 +165,29 @@ impl Planner<'_> {
         // --- times ---------------------------------------------------------------------------
         let duration = media.duration;
         if let Some(d) = duration
-            && clip.start >= d
+            && at.start >= d
         {
             return self.error(
                 origin,
                 IssueCode::InvalidInput,
-                format!("start ({}) is at or beyond the end of the video ({})", clip.start, d),
+                format!("start ({}) is at or beyond the end of the video ({})", at.start, d),
             );
         }
-        let mut end = match clip.end {
+        let mut end = match at.end {
             EndSpec::At(t) => Some(t),
             EndSpec::Duration(d) if d == Ts::ZERO => {
                 return self.error(origin, IssueCode::InvalidInput, "duration must be greater than zero");
             }
-            EndSpec::Duration(d) => Some(clip.start + d),
+            EndSpec::Duration(d) => Some(at.start + d),
             EndSpec::EndOfMedia => None,
         };
         if let Some(e) = end
-            && e <= clip.start
+            && e <= at.start
         {
             return self.error(
                 origin,
                 IssueCode::InvalidInput,
-                format!("end ({e}) is not after start ({})", clip.start),
+                format!("end ({e}) is not after start ({})", at.start),
             );
         }
         if let (Some(e), Some(d)) = (end, duration)
@@ -344,7 +353,7 @@ impl Planner<'_> {
                 source_stem: &stem,
                 index,
                 name: clip.name.as_deref(),
-                start: clip.start,
+                start: at.start,
                 end: requested_end,
                 ext: &out_ext,
                 preset: up.as_ref().map(|(u, ..)| u.preset.as_str()),
@@ -366,7 +375,7 @@ impl Planner<'_> {
         };
 
         // --- seek plan (research.md R3) -----------------------------------------------------
-        let requested = Span { start: clip.start, end: requested_end };
+        let requested = Span { start: at.start, end: requested_end };
         // Decide from the demuxer ffprobe actually used, never the extension (a mislabelled
         // MPEG-TS named .mp4 must still get the two-stage seek).
         let source_precise = media.has_indexed_seeking();
@@ -374,16 +383,16 @@ impl Planner<'_> {
         // Only argument combinations whose timing does not depend on how ffmpeg relates input
         // `-ss` to the container start are used (research.md R3).
         let mut trim = None;
-        let (input_seek, output_seek, cut, predicted) = if clip.start == Ts::ZERO {
+        let (input_seek, output_seek, cut, predicted) = if at.start == Ts::ZERO {
             (None, None, Ts::ZERO, None)
         } else if mode == Mode::Accurate && source_precise {
             // Index-based demuxer seek + decode is frame exact.
-            (Some(clip.start), None, clip.start, None)
+            (Some(at.start), None, at.start, None)
         } else if mode == Mode::Accurate {
             // Approximate seek: land well before the start, keep absolute timestamps and cut with
             // trim/atrim filters at absolute times — exact wherever the seek landed.
             let zero = media.zero_point();
-            trim = Some(ffargs::Trim { start: zero + clip.start, end: end.map(|e| zero + e) });
+            trim = Some(ffargs::Trim { start: zero + at.start, end: end.map(|e| zero + e) });
             if stream_plan.maps.iter().any(|m| m.kind == crate::probe::StreamKind::Subtitle) {
                 stream_plan.maps.retain(|m| m.kind != crate::probe::StreamKind::Subtitle);
                 stream_plan.subtitle_codec = None;
@@ -391,17 +400,17 @@ impl Planner<'_> {
                     "subtitles cannot be cut frame-accurately from this kind of source; dropped".into(),
                 );
             }
-            (Some(clip.start.saturating_sub(COARSE_SEEK_MARGIN)), None, clip.start, None)
+            (Some(at.start.saturating_sub(COARSE_SEEK_MARGIN)), None, at.start, None)
         } else {
             // Stream copy must start on a keyframe: find it exactly, then cut just before it
             // (ffmpeg drops leading non-keyframes, so the output starts precisely at it).
-            let key = match probe::keyframe_at_or_before(self.tools, media, clip.start, self.cancel).await {
+            let key = match probe::keyframe_at_or_before(self.tools, media, at.start, self.cancel).await {
                 Ok(Some(k)) => k,
                 Ok(None) => {
                     return self.error(
                         origin,
                         IssueCode::InvalidInput,
-                        format!("no keyframe found before {}; use --mode accurate for this clip", clip.start),
+                        format!("no keyframe found before {}; use --mode accurate for this clip", at.start),
                     );
                 }
                 Err(Error::Cancelled) => return,
@@ -412,7 +421,7 @@ impl Planner<'_> {
             let predicted = Some(Span { start: key.at, end: requested_end });
             if source_precise {
                 // Demuxer seek to S lands exactly on K (≤ S) for indexed containers.
-                (Some(clip.start), None, clip.start, predicted)
+                (Some(at.start), None, at.start, predicted)
             } else {
                 // No demuxer seek: copy packets from the start (cheap) and cut just before K;
                 // leading non-keyframes are dropped, so the output starts exactly on K.
@@ -438,7 +447,7 @@ impl Planner<'_> {
             output_seek,
             duration: if trim.is_some() { None } else { end.map(|e| e - cut) },
             trim,
-            verify_video: self.expected_video(media, mode, clip.start, end, frame),
+            verify_video: self.expected_video(media, mode, at.start, end, frame),
             mode,
             requested,
             predicted,

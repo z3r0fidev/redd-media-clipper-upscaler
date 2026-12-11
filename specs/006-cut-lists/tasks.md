@@ -101,7 +101,7 @@ user-visible change yet: every existing test passes, and T004's snapshots change
   - Add `impl From<EndSpec> for EndRef` and `From<Ts> for TimeRef`, so test helpers keep working.
   - `Ts::parse` and `EndSpec::parse` keep their signatures and behaviour. For the new forms they
     return the error "timecode and frame numbers need a source", which is tested.
-- [ ] T006 [P] Test first, then extend the probe in `core/probe.rs` (research R2, R6):
+- [X] T006 [P] Test first, then extend the probe in `core/probe.rs` (research R2, R6):
   - add `-show_chapters` to the existing ffprobe argv;
   - add `MediaInfo.chapters: Vec<Chapter { number: u32, start: Ts, end: Ts, title: Option<String> }>`.
     Numbers are 1-based, in file order. Times are exact and on the container timeline, taken
@@ -115,7 +115,7 @@ user-visible change yet: every existing test passes, and T004's snapshots change
     upper-case `TIMECODE`, an MP4 with time base 1/44100 and a `tmcd` stream, no chapters, and a
     missing title;
   - update the probe argv snapshot if one exists, and regenerate the bindings.
-- [ ] T007 [P] Add chapter fixtures in `kit/fixtures.rs`. The testkit writes the ffmetadata
+- [X] T007 [P] Add chapter fixtures in `kit/fixtures.rs`. The testkit writes the ffmetadata
   file from a Rust string and runs ffmpeg through the tool path. Each fixture is short and is
   cached like the existing ones:
   - `Chapters5Mkv` and `Chapters5Mp4`: 10 s, 25 fps, with audio, and R6's 5 chapters with the
@@ -126,7 +126,7 @@ user-visible change yet: every existing test passes, and T004's snapshots change
   - `ChapterZeroLen`: one zero-length chapter, with no other chapter starting at the same time;
   - `ChaptersOffsetMp4`: an MP4 whose first video frame isn't at 0 (`-itsoffset 0.5` on the
     video input), with chapters, for the zero-point shift.
-- [ ] T008 Refactor step 1 of 3 (time types). `ClipRequest.start` becomes `TimeRef` and `end`
+- [X] T008 Refactor step 1 of 3 (time types). `ClipRequest.start` becomes `TimeRef` and `end`
   becomes `EndRef` in `core/request.rs`.
   - Update every constructor: `cli/commands/clip.rs`, `upscale.rs` and `gif.rs`,
     `core/input/cliplist.rs`, `manifest_json.rs` and `manifest_csv.rs`, `core/upscale/preview.rs`,

@@ -32,8 +32,8 @@ pub fn parse(path: &Path, text: &str) -> Result<Vec<ClipRequest>, Vec<Issue>> {
         }
         match parse_line(line) {
             Ok((start, end, name)) => clips.push(ClipRequest {
-                start,
-                end,
+                start: start.into(),
+                end: end.into(),
                 name,
                 overrides: PartialOptions::default(),
                 origin: Origin::Line { file: path.to_path_buf(), line: line_no },
@@ -135,7 +135,7 @@ mod tests {
         Ts::from_secs_f64(x)
     }
 
-    fn ok(text: &str) -> Vec<(Ts, EndSpec, Option<String>, usize)> {
+    fn ok(text: &str) -> Vec<(crate::time::TimeRef, crate::time::EndRef, Option<String>, usize)> {
         parse(Path::new("c.txt"), text)
             .unwrap_or_else(|e| panic!("{text:?}: {e:?}"))
             .into_iter()
@@ -166,7 +166,11 @@ mod tests {
         for (text, start, end, name) in cases {
             let got = ok(text);
             assert_eq!(got.len(), 1, "{text}");
-            assert_eq!((got[0].0, got[0].1, got[0].2.as_deref()), (*start, *end, *name), "{text}");
+            assert_eq!(
+                (&got[0].0, &got[0].1, got[0].2.as_deref()),
+                (&(*start).into(), &(*end).into(), *name),
+                "{text}"
+            );
         }
     }
 

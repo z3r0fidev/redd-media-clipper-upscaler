@@ -48,8 +48,8 @@ pub async fn run(cli: &Cli, args: &UpscaleArgs) -> u8 {
     defaults.upscale = Some(args.upscale.options());
     defaults.fit = args.fit.options();
     let whole = ClipRequest {
-        start: Ts::ZERO,
-        end: EndSpec::EndOfMedia,
+        start: Ts::ZERO.into(),
+        end: EndSpec::EndOfMedia.into(),
         name: None,
         overrides: PartialOptions::default(),
         origin: Origin::Cli,

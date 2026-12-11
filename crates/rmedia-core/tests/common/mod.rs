@@ -31,8 +31,8 @@ pub fn secs(s: f64) -> Ts {
 
 pub fn clip(start: f64, end: EndSpec) -> ClipRequest {
     ClipRequest {
-        start: secs(start),
-        end,
+        start: secs(start).into(),
+        end: end.into(),
         name: None,
         overrides: PartialOptions::default(),
         origin: Origin::Cli,

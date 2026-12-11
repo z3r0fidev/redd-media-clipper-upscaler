@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::fit::{FitOptions, PartialFit};
 use crate::gif::{GifOptions, PartialGif};
-use crate::time::{EndSpec, Ts};
+use crate::time::{EndRef, TimeRef};
 use crate::upscale::{PartialUpscale, UpscaleOptions};
 
 pub const DEFAULT_NAME_TEMPLATE: &str = "{source}_{index:03}_{name-or-range}.{ext}";
@@ -286,8 +286,9 @@ impl std::fmt::Display for Origin {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ClipRequest {
-    pub start: Ts,
-    pub end: EndSpec,
+    /// As written: a clock time, timecode or frame number (feature 006), resolved per source.
+    pub start: TimeRef,
+    pub end: EndRef,
     pub name: Option<String>,
     pub overrides: PartialOptions,
     pub origin: Origin,
@@ -427,7 +428,7 @@ mod tests {
         .unwrap();
         assert_eq!(set.target, "sub-50mb");
         assert_eq!(set.max_size, Some(40_000_000));
-        assert_eq!(set.max_length, Some(Ts::from_secs_f64(150.0)));
+        assert_eq!(set.max_length, Some(crate::time::Ts::from_secs_f64(150.0)));
         assert!(set.allow_trim);
         assert_eq!(
             resolve(r#"{"fit":{}}"#, r#"{"fit":{"max_size":1234567}}"#, "{}").unwrap().max_size,
@@ -710,8 +711,8 @@ mod tests {
                 clips: clips
                     .iter()
                     .map(|c| ClipRequest {
-                        start: Ts::ZERO,
-                        end: EndSpec::EndOfMedia,
+                        start: crate::time::Ts::ZERO.into(),
+                        end: EndRef::EndOfMedia,
                         name: None,
                         overrides: layer(c),
                         origin: Origin::Cli,

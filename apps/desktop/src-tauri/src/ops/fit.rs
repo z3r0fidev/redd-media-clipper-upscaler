@@ -42,8 +42,8 @@ impl AppState {
                 sources: vec![SourceRequest {
                     path,
                     clips: vec![ClipRequest {
-                        start,
-                        end,
+                        start: start.into(),
+                        end: end.into(),
                         name: None,
                         overrides: PartialOptions::default(),
                         origin: Origin::Gui,

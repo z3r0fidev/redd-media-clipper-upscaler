@@ -171,7 +171,13 @@ fn single_clip(args: &ClipArgs) -> Result<ClipRequest, String> {
         (None, None) => Ok(EndSpec::EndOfMedia),
     }
     .map_err(|e| format!("--end/--duration: {e}"))?;
-    Ok(ClipRequest { start, end, name: None, overrides: PartialOptions::default(), origin: Origin::Cli })
+    Ok(ClipRequest {
+        start: start.into(),
+        end: end.into(),
+        name: None,
+        overrides: PartialOptions::default(),
+        origin: Origin::Cli,
+    })
 }
 
 pub fn options(c: &CommonArgs, mode: rmedia_core::request::Mode, multi_source: bool) -> Options {

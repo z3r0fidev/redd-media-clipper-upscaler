@@ -8,7 +8,7 @@ use serde_json::Value;
 
 use crate::plan::{Issue, Severity};
 use crate::request::{BatchRequest, ClipRequest, Options, Origin, PartialOptions, SourceRequest};
-use crate::time::{EndSpec, Ts};
+use crate::time::{EndRef, EndSpec, TimeRef, Ts};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -115,8 +115,8 @@ pub fn parse(path: &Path, text: &str, cli: &Options) -> Result<BatchRequest, Vec
         if whole {
             check_container(&video_own, &v.options, &raw.defaults, &vpath, &mut container_issues);
             clips.push(ClipRequest {
-                start: Ts::ZERO,
-                end: EndSpec::EndOfMedia,
+                start: Ts::ZERO.into(),
+                end: EndRef::EndOfMedia,
                 name: None,
                 overrides: PartialOptions::default(),
                 origin: Origin::JsonPath { file: path.to_path_buf(), path: vpath.clone() },
@@ -197,8 +197,8 @@ fn clip(file: &Path, jpath: &str, c: RawClip, base: &Path) -> Result<ClipRequest
     };
     match (start, end) {
         (Some(start), Some(end)) if issues.is_empty() => Ok(ClipRequest {
-            start,
-            end,
+            start: start.into(),
+            end: EndRef::from(end),
             name: c.name.filter(|n| !n.trim().is_empty()),
             overrides: resolve_dirs(&c.options, base),
             origin: Origin::JsonPath { file: file.to_path_buf(), path: jpath.to_owned() },
@@ -291,15 +291,15 @@ pub fn write(req: &BatchRequest, defaults: &PartialOptions) -> String {
                 .iter()
                 .map(|c| {
                     let mut m = serde_json::Map::new();
-                    m.insert("start".into(), time_value(c.start));
-                    match c.end {
-                        EndSpec::At(t) => {
-                            m.insert("end".into(), time_value(t));
+                    m.insert("start".into(), time_ref_value(&c.start));
+                    match &c.end {
+                        EndRef::At(t) => {
+                            m.insert("end".into(), time_ref_value(t));
                         }
-                        EndSpec::Duration(d) => {
-                            m.insert("duration".into(), time_value(d));
+                        EndRef::Duration(d) => {
+                            m.insert("duration".into(), time_ref_value(d));
                         }
-                        EndSpec::EndOfMedia => {
+                        EndRef::EndOfMedia => {
                             m.insert("end".into(), Value::String("end".into()));
                         }
                     }
@@ -320,6 +320,16 @@ pub fn write(req: &BatchRequest, defaults: &PartialOptions) -> String {
 
 pub(crate) fn time_value(t: Ts) -> Value {
     if t.as_micros() % 1000 == 0 { Value::String(t.display()) } else { serde_json::json!(t.as_secs_f64()) }
+}
+
+/// A position for a written manifest: a clock time as [`time_value`], timecode and frame
+/// numbers as the user wrote them (feature 006).
+pub(crate) fn time_ref_value(t: &TimeRef) -> Value {
+    match (t.as_clock(), t.written()) {
+        (Some(ts), _) => time_value(ts),
+        (None, Some(text)) => Value::String(text),
+        (None, None) => Value::Null,
+    }
 }
 
 #[cfg(test)]
@@ -350,8 +360,8 @@ mod tests {
         assert_eq!(req.sources[1].path, PathBuf::from("/abs/match13.mp4"));
         let c = &req.sources[0].clips[0];
         assert_eq!(
-            (c.start, c.end, c.name.as_deref()),
-            (s(45.0), EndSpec::At(s(70.0)), Some("opening goal"))
+            (&c.start, &c.end, c.name.as_deref()),
+            (&s(45.0).into(), &EndSpec::At(s(70.0)).into(), Some("opening goal"))
         );
         assert_eq!(req.sources[1].clips[0].end, EndSpec::Duration(s(12.5)));
         assert_eq!(req.sources[1].clips[1].end, EndSpec::EndOfMedia);
@@ -431,7 +441,7 @@ mod tests {
         let req = parse(Path::new("/m/m.json"), text, &Options::default()).unwrap();
         let whole = &req.sources[0].clips;
         assert_eq!(whole.len(), 1);
-        assert_eq!((whole[0].start, whole[0].end), (Ts::ZERO, EndSpec::EndOfMedia));
+        assert_eq!((&whole[0].start, &whole[0].end), (&Ts::ZERO.into(), &EndRef::EndOfMedia));
         assert_eq!(resolved(&req, 0, 0).upscale.unwrap().preset, "phone-fill");
         let pan = resolved(&req, 1, 0).upscale.unwrap();
         assert_eq!(pan.preset, "reddit-916");
@@ -561,7 +571,10 @@ mod tests {
             assert_eq!(a.path, b.path);
             assert_eq!(a.overrides, b.overrides);
             for (x, y) in a.clips.iter().zip(&b.clips) {
-                assert_eq!((x.start, x.end, &x.name, &x.overrides), (y.start, y.end, &y.name, &y.overrides));
+                assert_eq!(
+                    (&x.start, &x.end, &x.name, &x.overrides),
+                    (&y.start, &y.end, &y.name, &y.overrides)
+                );
             }
         }
         let odd = Ts::from_micros(1_234_567);
@@ -591,7 +604,7 @@ mod tests {
         assert_eq!((f.max_size, f.max_length), (Some(8_000_000), Some(Ts::from_secs_f64(60.0))));
         assert_eq!(fit(4), None, "enabled:false at the clip");
         let whole = &req.sources[1].clips;
-        assert_eq!((whole.len(), whole[0].end), (1, EndSpec::EndOfMedia), "a fit makes a whole-video job");
+        assert_eq!((whole.len(), &whole[0].end), (1, &EndRef::EndOfMedia), "a fit makes a whole-video job");
 
         let bad = r#"{ "version": 1, "videos": [ { "input": "a.mp4",
           "clips": [ { "start": 1, "end": 2, "options": { "fit": { "target": "x", "colour": 3 } } } ] } ] }"#;

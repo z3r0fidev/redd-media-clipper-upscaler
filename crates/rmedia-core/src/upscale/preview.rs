@@ -94,8 +94,8 @@ pub async fn planned_job(
         sources: vec![SourceRequest {
             path: path.to_path_buf(),
             clips: vec![ClipRequest {
-                start,
-                end,
+                start: start.into(),
+                end: end.into(),
                 name: None,
                 overrides: PartialOptions::default(),
                 origin: Origin::Gui,
