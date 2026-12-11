@@ -62,21 +62,7 @@ impl Planner<'_> {
             }
         };
         let base = source.overrides.apply(&req.defaults);
-        for (i, clip) in source.clips.iter().enumerate() {
-            if self.cancel.is_cancelled() {
-                return;
-            }
-            let Some(at) = cutsource::clock(clip) else {
-                self.error(
-                    &clip.origin,
-                    IssueCode::InvalidInput,
-                    "timecode and frame numbers are not supported yet",
-                );
-                continue;
-            };
-            let opts = clip.overrides.apply(&base);
-            self.plan_clip(source, &media, i + 1, clip, at, &opts).await;
-        }
+        self.plan_cuts(source, &media, &base).await;
     }
 
     pub(super) async fn plan_clip(

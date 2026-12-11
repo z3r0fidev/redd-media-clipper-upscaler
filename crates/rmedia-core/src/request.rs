@@ -4,9 +4,10 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+use crate::cutlist::CutListKind;
 use crate::fit::{FitOptions, PartialFit};
 use crate::gif::{GifOptions, PartialGif};
-use crate::time::{EndRef, TimeRef};
+use crate::time::{EndRef, TimeRef, Timecode};
 use crate::upscale::{PartialUpscale, UpscaleOptions};
 
 pub const DEFAULT_NAME_TEMPLATE: &str = "{source}_{index:03}_{name-or-range}.{ext}";
@@ -269,6 +270,32 @@ pub enum Origin {
         file: PathBuf,
         path: String,
     },
+    /// An embedded chapter (feature 006).
+    Chapter {
+        /// 1-based, in file order.
+        number: u32,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        title: Option<String>,
+    },
+    /// An event of a CMX3600 EDL (feature 006).
+    EdlEvent {
+        #[serde(serialize_with = "crate::pathser::path")]
+        file: PathBuf,
+        line: usize,
+        event: u32,
+        reel: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        clip_name: Option<String>,
+    },
+    /// A line of a YouTube chapter list or a LosslessCut CSV (feature 006).
+    ListLine {
+        #[serde(serialize_with = "crate::pathser::path")]
+        file: PathBuf,
+        line: usize,
+        list_kind: CutListKind,
+    },
 }
 
 impl std::fmt::Display for Origin {
@@ -280,6 +307,14 @@ impl std::fmt::Display for Origin {
             Origin::Line { file, line } => write!(f, "{}:{line}", file.display()),
             Origin::JsonPath { file, path } if path.is_empty() => write!(f, "{}", file.display()),
             Origin::JsonPath { file, path } => write!(f, "{}:{path}", file.display()),
+            Origin::Chapter { number, title: Some(t) } => {
+                write!(f, "chapter {number} \"{}\"", crate::cutlist::display_safe(t))
+            }
+            Origin::Chapter { number, title: None } => write!(f, "chapter {number}"),
+            Origin::EdlEvent { file, line, event, .. } => {
+                write!(f, "{}:{line} event {event:03}", file.display())
+            }
+            Origin::ListLine { file, line, .. } => write!(f, "{}:{line}", file.display()),
         }
     }
 }
@@ -297,9 +332,40 @@ pub struct ClipRequest {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SourceRequest {
     pub path: PathBuf,
-    pub clips: Vec<ClipRequest>,
+    /// Where the source's clips come from (feature 006).
+    pub cuts: CutSource,
+    /// Overrides the source's start-timecode tag (`--start-timecode`, a manifest's
+    /// `start_timecode`); `None` uses the tag.
+    pub start_timecode: Option<StartTimecode>,
     pub overrides: PartialOptions,
     pub origin: Origin,
+}
+
+impl SourceRequest {
+    /// The explicit clips; empty when the clips come from chapters or a cut list (they are
+    /// expanded after the probe).
+    pub fn clips(&self) -> &[ClipRequest] {
+        match &self.cuts {
+            CutSource::Clips(c) => c,
+        }
+    }
+}
+
+/// Where a source's clips come from (data-model.md › CutSource). Chapters and cut lists are
+/// expanded after the source is probed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CutSource {
+    /// Clips given explicitly: `-s/-e/-d`, a clip list, a manifest's `clips`.
+    Clips(Vec<ClipRequest>),
+}
+
+/// A start-timecode override for one source (research R2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StartTimecode {
+    /// Timecode is counted from this label.
+    Tc(Timecode),
+    /// The source's tag is ignored: timecode counts from `00:00:00:00` (`--start-timecode none`).
+    Ignore,
 }
 
 /// The single normalized input form for planning.
@@ -310,11 +376,16 @@ pub struct BatchRequest {
 }
 
 impl BatchRequest {
-    /// Each clip's resolved options (defaults < source < clip).
+    /// Each clip's resolved options (defaults < source < clip). A source whose clips come from
+    /// chapters or a cut list yields its own options once (its clips are only known after the
+    /// probe, and carry no options of their own).
     pub fn resolved(&self) -> impl Iterator<Item = Options> + '_ {
         self.sources.iter().flat_map(move |s| {
             let base = s.overrides.apply(&self.defaults);
-            s.clips.iter().map(move |c| c.overrides.apply(&base))
+            let own: Vec<Options> = match &s.cuts {
+                CutSource::Clips(c) => c.iter().map(|c| c.overrides.apply(&base)).collect(),
+            };
+            own.into_iter()
         })
     }
 
@@ -708,16 +779,19 @@ mod tests {
             defaults: layer(d).apply(&Options::default()),
             sources: vec![SourceRequest {
                 path: "a.mp4".into(),
-                clips: clips
-                    .iter()
-                    .map(|c| ClipRequest {
-                        start: crate::time::Ts::ZERO.into(),
-                        end: EndRef::EndOfMedia,
-                        name: None,
-                        overrides: layer(c),
-                        origin: Origin::Cli,
-                    })
-                    .collect(),
+                cuts: CutSource::Clips(
+                    clips
+                        .iter()
+                        .map(|c| ClipRequest {
+                            start: crate::time::Ts::ZERO.into(),
+                            end: EndRef::EndOfMedia,
+                            name: None,
+                            overrides: layer(c),
+                            origin: Origin::Cli,
+                        })
+                        .collect(),
+                ),
+                start_timecode: None,
                 overrides: PartialOptions::default(),
                 origin: Origin::Cli,
             }],

@@ -424,6 +424,26 @@ fn origin_fields(o: &Origin, v: &mut serde_json::Map<String, Value>) {
             v.insert("file".into(), json!(lossy(file)));
             v.insert("json_path".into(), json!(path));
         }
+        Origin::Chapter { number, title } => {
+            v.insert("chapter".into(), json!(number));
+            if let Some(t) = title {
+                v.insert("title".into(), json!(rmedia_core::cutlist::display_safe(t)));
+            }
+        }
+        Origin::EdlEvent { file, line, event, reel, clip_name } => {
+            v.insert("file".into(), json!(lossy(file)));
+            v.insert("line".into(), json!(line));
+            v.insert("event".into(), json!(event));
+            v.insert("reel".into(), json!(reel));
+            if let Some(n) = clip_name {
+                v.insert("clip_name".into(), json!(n));
+            }
+        }
+        Origin::ListLine { file, line, list_kind } => {
+            v.insert("file".into(), json!(lossy(file)));
+            v.insert("line".into(), json!(line));
+            v.insert("list_kind".into(), json!(list_kind));
+        }
         Origin::Cli | Origin::Gui => {}
     }
 }

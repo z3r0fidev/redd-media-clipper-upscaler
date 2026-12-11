@@ -6,7 +6,9 @@ use std::path::{Path, PathBuf};
 use crate::gif::timing;
 use crate::input::manifest_json::{time_ref_value, time_value};
 use crate::plan::{Issue, Severity};
-use crate::request::{BatchRequest, ClipRequest, Mode, Options, Origin, PartialOptions, SourceRequest};
+use crate::request::{
+    BatchRequest, ClipRequest, CutSource, Mode, Options, Origin, PartialOptions, SourceRequest,
+};
 use crate::time::{EndRef, EndSpec, TimeRef, Ts};
 use crate::upscale::{MAX_CRF, PartialUpscale};
 
@@ -221,10 +223,13 @@ pub fn parse(path: &Path, text: &str, cli: &Options) -> Result<BatchRequest, Vec
             origin: Origin::Line { file: path.to_path_buf(), line },
         };
         match sources.iter_mut().find(|s| s.path == input) {
-            Some(s) => s.clips.push(clip),
+            Some(s) => match &mut s.cuts {
+                CutSource::Clips(c) => c.push(clip),
+            },
             None => sources.push(SourceRequest {
                 path: input,
-                clips: vec![clip],
+                cuts: CutSource::Clips(vec![clip]),
+                start_timecode: None,
                 overrides: PartialOptions::default(),
                 origin: Origin::Line { file: path.to_path_buf(), line },
             }),
@@ -570,8 +575,9 @@ fn resolve(base: &Path, p: &Path) -> PathBuf {
 /// (container, name template, streams…) are not written — use JSON to keep them.
 pub fn write(req: &BatchRequest) -> String {
     let resolved = |s: &SourceRequest, c: &ClipRequest| c.overrides.apply(&s.overrides.apply(&req.defaults));
-    let any =
-        |f: &dyn Fn(&Options) -> bool| req.sources.iter().any(|s| s.clips.iter().any(|c| f(&resolved(s, c))));
+    let any = |f: &dyn Fn(&Options) -> bool| {
+        req.sources.iter().any(|s| s.clips().iter().any(|c| f(&resolved(s, c))))
+    };
     let upscaled = any(&|o| o.upscale.is_some());
     let gifs = any(&|o| o.gif.is_some());
     let fits = any(&|o| o.fit.is_some());
@@ -597,7 +603,7 @@ pub fn write(req: &BatchRequest) -> String {
         v => v.to_string(),
     };
     for s in &req.sources {
-        for c in &s.clips {
+        for c in s.clips() {
             let o = resolved(s, c);
             let (end, dur) = match &c.end {
                 EndRef::At(t) => (text(t), String::new()),
@@ -668,7 +674,7 @@ mod tests {
         let req = parse(Path::new("/m/jobs.csv"), text, &Options::default()).unwrap();
         assert_eq!(req.sources.len(), 2);
         assert_eq!(req.sources[0].path, PathBuf::from("/m/match12.mkv"));
-        let c = &req.sources[0].clips;
+        let c = &req.sources[0].clips();
         assert_eq!(c.len(), 2);
         assert_eq!((&c[0].start, &c[0].end), (&s(45.0).into(), &EndSpec::At(s(70.0)).into()));
         assert_eq!(
@@ -677,14 +683,14 @@ mod tests {
         );
         assert_eq!(c[1].overrides.output_dir.as_deref(), Some(Path::new("/m/out")));
         assert_eq!(c[1].overrides.mode, Some(Mode::Fast));
-        assert_eq!(req.sources[1].clips[0].end, EndSpec::Duration(s(12.5)));
+        assert_eq!(req.sources[1].clips()[0].end, EndSpec::Duration(s(12.5)));
         assert!(matches!(c[0].origin, Origin::Line { line: 3, .. }));
     }
 
     #[test]
     fn column_order_is_free_and_optional_columns_may_be_missing() {
         let req = parse(Path::new("j.csv"), "start,input\n5,a.mp4\n", &Options::default()).unwrap();
-        assert_eq!(req.sources[0].clips[0].end, EndSpec::EndOfMedia);
+        assert_eq!(req.sources[0].clips()[0].end, EndSpec::EndOfMedia);
     }
 
     #[test]
@@ -713,8 +719,8 @@ mod tests {
         assert_eq!(err.len(), 1);
         assert!(matches!(err[0].origin, Origin::Line { line: 8, .. }), "{:?}", err[0]);
         let ok = parse(Path::new("j.csv"), &text.replace("1:7x", "3"), &Options::default()).unwrap();
-        assert_eq!(ok.sources[0].clips[0].name.as_deref(), Some("a, \"quoted\"\nname"));
-        assert!(matches!(ok.sources[0].clips[0].origin, Origin::Line { line: 6, .. }));
+        assert_eq!(ok.sources[0].clips()[0].name.as_deref(), Some("a, \"quoted\"\nname"));
+        assert!(matches!(ok.sources[0].clips()[0].origin, Origin::Line { line: 6, .. }));
         let err =
             parse(Path::new("j.csv"), "# x\ninput,start,input\na,1,b\n", &Options::default()).unwrap_err();
         assert!(err[0].message.contains("more than once"));
@@ -732,7 +738,7 @@ mod tests {
 
     fn up(req: &BatchRequest, v: usize, c: usize) -> Option<crate::upscale::UpscaleOptions> {
         let src = &req.sources[v];
-        src.clips[c].overrides.apply(&src.overrides.apply(&req.defaults)).upscale
+        src.clips()[c].overrides.apply(&src.overrides.apply(&req.defaults)).upscale
     }
 
     /// `upscale_*` columns, `off`, whole-video rows (T075).
@@ -745,7 +751,7 @@ mod tests {
                     land.mp4,6,8,,,,\n\
                     slides.mp4,,,,center,,\n";
         let req = parse(Path::new("/m/j.csv"), text, &Options::default()).unwrap();
-        let low = &req.sources[0].clips[0];
+        let low = &req.sources[0].clips()[0];
         assert_eq!((&low.start, &low.end), (&Ts::ZERO.into(), &EndRef::EndOfMedia), "whole video");
         assert_eq!(up(&req, 0, 0).unwrap().preset, "phone-fill");
         let land = up(&req, 1, 0).unwrap();
@@ -765,7 +771,7 @@ mod tests {
         // `start` may be left out entirely when rows can be whole videos.
         let req =
             parse(Path::new("j.csv"), "input,upscale_preset\na.mp4,duo\n", &Options::default()).unwrap();
-        assert_eq!(req.sources[0].clips[0].end, EndSpec::EndOfMedia);
+        assert_eq!(req.sources[0].clips()[0].end, EndSpec::EndOfMedia);
     }
 
     #[test]
@@ -816,7 +822,7 @@ mod tests {
         let again = parse(Path::new("/m/j.csv"), &written, &Options::default()).unwrap();
         assert_eq!((up(&again, 0, 0), up(&again, 1, 0)), (up(&req, 0, 0), up(&req, 1, 0)));
         for (a, b) in req.sources.iter().zip(&again.sources) {
-            assert_eq!((&a.clips[0].start, &a.clips[0].end), (&b.clips[0].start, &b.clips[0].end));
+            assert_eq!((&a.clips()[0].start, &a.clips()[0].end), (&b.clips()[0].start, &b.clips()[0].end));
         }
         // Even when read with upscaling on from the command line.
         let cli = Options { upscale: Some(crate::upscale::UpscaleOptions::default()), ..Options::default() };
@@ -828,7 +834,7 @@ mod tests {
 
     fn gif_of(req: &BatchRequest, v: usize, c: usize) -> Option<crate::gif::GifOptions> {
         let src = &req.sources[v];
-        src.clips[c].overrides.apply(&src.overrides.apply(&req.defaults)).gif
+        src.clips()[c].overrides.apply(&src.overrides.apply(&req.defaults)).gif
     }
 
     /// T060: each `gif_*` column, `off`, sizes and booleans, optional `start`, errors by row.
@@ -850,7 +856,7 @@ mod tests {
         assert_eq!(gif_of(&req, 0, 1), None, "gif_target=off");
         let whole = gif_of(&req, 1, 0).unwrap();
         assert_eq!(
-            (whole.budget, &req.sources[1].clips[0].start),
+            (whole.budget, &req.sources[1].clips()[0].start),
             (None, &Ts::ZERO.into()),
             "none, and no start: whole video"
         );
@@ -921,7 +927,7 @@ mod tests {
         let again = parse(Path::new("/m/j.csv"), &write(&req), &Options::default()).unwrap();
         for (a, b) in req.sources.iter().zip(&again.sources) {
             assert_eq!(a.path, b.path);
-            for (x, y) in a.clips.iter().zip(&b.clips) {
+            for (x, y) in a.clips().iter().zip(b.clips()) {
                 assert_eq!((&x.start, &x.end, &x.name), (&y.start, &y.end, &y.name));
                 assert_eq!(x.overrides.output_dir, y.overrides.output_dir);
             }
@@ -941,7 +947,7 @@ mod tests {
         }
         // Read as written by hand: `'=x` is the escape of `=x`, the others are literal.
         let req = parse(Path::new("/m/j.csv"), &text, &Options::default()).unwrap();
-        let read: Vec<_> = req.sources.iter().map(|s| s.clips[0].name.clone().unwrap()).collect();
+        let read: Vec<_> = req.sources.iter().map(|s| s.clips()[0].name.clone().unwrap()).collect();
         assert_eq!(read, ["=HYPERLINK(\"x\")", "+1", "-take", "@sum", "=x", "'", "'plain", "'", "a=b"]);
         let out = write(&req);
         for cell in ["'=HYPERLINK", "'+1", "'-take", "'@sum", "'=x"] {
@@ -954,15 +960,15 @@ mod tests {
             }
         }
         let again = parse(Path::new("/m/j.csv"), &out, &Options::default()).unwrap();
-        let back: Vec<_> = again.sources.iter().map(|s| s.clips[0].name.clone().unwrap()).collect();
+        let back: Vec<_> = again.sources.iter().map(|s| s.clips()[0].name.clone().unwrap()).collect();
         assert_eq!(back, read);
-        let dirs: Vec<_> = again.sources.iter().map(|s| s.clips[0].overrides.output_dir.clone()).collect();
+        let dirs: Vec<_> = again.sources.iter().map(|s| s.clips()[0].overrides.output_dir.clone()).collect();
         assert!(dirs.iter().all(|d| d.as_ref().is_some_and(|d| d.ends_with("=out"))), "{dirs:?}");
     }
 
     fn fit_of(req: &BatchRequest, v: usize, c: usize) -> Option<crate::fit::FitOptions> {
         let src = &req.sources[v];
-        src.clips[c].overrides.apply(&src.overrides.apply(&req.defaults)).fit
+        src.clips()[c].overrides.apply(&src.overrides.apply(&req.defaults)).fit
     }
 
     /// T035: the `fit*` columns, `fit=none`, errors by line, and a whole-video row.
@@ -982,7 +988,7 @@ mod tests {
             ("sub-50mb", Some(40_000_000), Some(s(300.0)), true)
         );
         assert_eq!(fit_of(&req, 0, 2), None);
-        assert_eq!(req.sources[1].clips[0].end, EndSpec::EndOfMedia, "a fit row without times is whole");
+        assert_eq!(req.sources[1].clips()[0].end, EndSpec::EndOfMedia, "a fit row without times is whole");
         // Inherited from the command line, and turned off by `none`.
         let cli = Options { fit: Some(crate::fit::FitOptions::default()), ..Options::default() };
         let req =

@@ -102,7 +102,7 @@ pub async fn run(cli: &Cli, args: &BatchArgs) -> u8 {
                 "warning: {}: {} not found; skipping its {} clip(s)",
                 s.origin,
                 s.path.display(),
-                s.clips.len()
+                s.clips().len()
             );
         }
         req.sources = present;

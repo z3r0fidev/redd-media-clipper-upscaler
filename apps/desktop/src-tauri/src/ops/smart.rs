@@ -76,7 +76,7 @@ impl AppState {
             older.cancel();
         }
         let result = async {
-            use rmedia_core::request::{ClipRequest, Mode, OnExists, Origin, SourceRequest};
+            use rmedia_core::request::{ClipRequest, CutSource, Mode, OnExists, Origin, SourceRequest};
             let (tools, caps) = self.engine().await?;
             // The page's options over the Settings defaults (the core re-checks them), in smart
             // mode. Nothing is written: an existing output must not make the plan skip the job.
@@ -90,13 +90,14 @@ impl AppState {
                 },
                 sources: vec![SourceRequest {
                     path,
-                    clips: vec![ClipRequest {
+                    cuts: CutSource::Clips(vec![ClipRequest {
                         start: start.into(),
                         end: end.into(),
                         name: None,
                         overrides: PartialOptions::default(),
                         origin: Origin::Gui,
-                    }],
+                    }]),
+                    start_timecode: None,
                     overrides: PartialOptions::default(),
                     origin: Origin::Gui,
                 }],

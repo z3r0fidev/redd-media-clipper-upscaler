@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::plan::{Issue, Severity};
-use crate::request::{BatchRequest, ClipRequest, Options, Origin, PartialOptions, SourceRequest};
+use crate::request::{BatchRequest, ClipRequest, CutSource, Options, Origin, PartialOptions, SourceRequest};
 use crate::time::{EndRef, EndSpec, TimeRef, Ts};
 
 #[derive(Deserialize)]
@@ -143,7 +143,8 @@ pub fn parse(path: &Path, text: &str, cli: &Options) -> Result<BatchRequest, Vec
         }
         sources.push(SourceRequest {
             path: resolve(&base, &v.input),
-            clips,
+            cuts: CutSource::Clips(clips),
+            start_timecode: None,
             overrides: resolve_dirs(&v.options, &base),
             origin: Origin::JsonPath { file: path.to_path_buf(), path: format!("{vpath}.input") },
         });
@@ -287,7 +288,7 @@ pub fn write(req: &BatchRequest, defaults: &PartialOptions) -> String {
             input: &s.path,
             options: &s.overrides,
             clips: s
-                .clips
+                .clips()
                 .iter()
                 .map(|c| {
                     let mut m = serde_json::Map::new();
@@ -358,15 +359,15 @@ mod tests {
         assert_eq!(req.defaults.output_dir.as_deref(), Some(Path::new("/m/clips")));
         assert_eq!(req.sources[0].path, PathBuf::from("/m/match12.mkv"));
         assert_eq!(req.sources[1].path, PathBuf::from("/abs/match13.mp4"));
-        let c = &req.sources[0].clips[0];
+        let c = &req.sources[0].clips()[0];
         assert_eq!(
             (&c.start, &c.end, c.name.as_deref()),
             (&s(45.0).into(), &EndSpec::At(s(70.0)).into(), Some("opening goal"))
         );
-        assert_eq!(req.sources[1].clips[0].end, EndSpec::Duration(s(12.5)));
-        assert_eq!(req.sources[1].clips[1].end, EndSpec::EndOfMedia);
+        assert_eq!(req.sources[1].clips()[0].end, EndSpec::Duration(s(12.5)));
+        assert_eq!(req.sources[1].clips()[1].end, EndSpec::EndOfMedia);
         let resolved =
-            req.sources[1].clips[1].overrides.apply(&req.sources[1].overrides.apply(&req.defaults));
+            req.sources[1].clips()[1].overrides.apply(&req.sources[1].overrides.apply(&req.defaults));
         assert_eq!((resolved.mode, resolved.container.as_deref()), (Mode::Accurate, Some("mkv")));
     }
 
@@ -416,7 +417,7 @@ mod tests {
 
     fn resolved(req: &BatchRequest, v: usize, c: usize) -> Options {
         let src = &req.sources[v];
-        src.clips[c].overrides.apply(&src.overrides.apply(&req.defaults))
+        src.clips()[c].overrides.apply(&src.overrides.apply(&req.defaults))
     }
 
     fn paths(err: &[Issue]) -> Vec<String> {
@@ -439,7 +440,7 @@ mod tests {
                                    { "start": 7, "options": { "upscale": { "enabled": false } } } ] },
                       { "input": "slides.mp4", "options": { "upscale": { "reframe": "blur", "tier": "cpu" } } } ] }"#;
         let req = parse(Path::new("/m/m.json"), text, &Options::default()).unwrap();
-        let whole = &req.sources[0].clips;
+        let whole = &req.sources[0].clips();
         assert_eq!(whole.len(), 1);
         assert_eq!((&whole[0].start, &whole[0].end), (&Ts::ZERO.into(), &EndRef::EndOfMedia));
         assert_eq!(resolved(&req, 0, 0).upscale.unwrap().preset, "phone-fill");
@@ -468,7 +469,7 @@ mod tests {
         // Turned on from the command line (`batch --upscale`), a bare video is whole-file.
         let cli = Options { upscale: Some(crate::upscale::UpscaleOptions::default()), ..Options::default() };
         let req = parse(Path::new("j.json"), r#"{"version":1,"videos":[{"input":"a.mp4"}]}"#, &cli).unwrap();
-        assert_eq!(req.sources[0].clips[0].end, EndSpec::EndOfMedia);
+        assert_eq!(req.sources[0].clips()[0].end, EndSpec::EndOfMedia);
     }
 
     #[test]
@@ -536,7 +537,7 @@ mod tests {
         assert_eq!(g(0, 2).unwrap().format, crate::gif::Format::Mp4);
         assert_eq!(g(0, 3), None, "enabled:false at the clip");
         // No clips and GIF on: one whole-video job; its container is ignored (format decides).
-        assert_eq!(req.sources[1].clips.len(), 1, "a whole-video GIF job");
+        assert_eq!(req.sources[1].clips().len(), 1, "a whole-video GIF job");
         let whole = g(1, 0).unwrap();
         assert_eq!(
             (whole.budget.and_then(|b| b.soft), whole.loop_count),
@@ -556,8 +557,8 @@ mod tests {
         for (a, b) in req.sources.iter().zip(&again.sources) {
             assert_eq!(a.overrides, b.overrides);
             assert_eq!(
-                a.clips.iter().map(|c| &c.overrides).collect::<Vec<_>>(),
-                b.clips.iter().map(|c| &c.overrides).collect::<Vec<_>>()
+                a.clips().iter().map(|c| &c.overrides).collect::<Vec<_>>(),
+                b.clips().iter().map(|c| &c.overrides).collect::<Vec<_>>()
             );
         }
     }
@@ -570,7 +571,7 @@ mod tests {
         for (a, b) in req.sources.iter().zip(&again.sources) {
             assert_eq!(a.path, b.path);
             assert_eq!(a.overrides, b.overrides);
-            for (x, y) in a.clips.iter().zip(&b.clips) {
+            for (x, y) in a.clips().iter().zip(b.clips()) {
                 assert_eq!(
                     (&x.start, &x.end, &x.name, &x.overrides),
                     (&y.start, &y.end, &y.name, &y.overrides)
@@ -603,7 +604,7 @@ mod tests {
         let f = fit(3).unwrap();
         assert_eq!((f.max_size, f.max_length), (Some(8_000_000), Some(Ts::from_secs_f64(60.0))));
         assert_eq!(fit(4), None, "enabled:false at the clip");
-        let whole = &req.sources[1].clips;
+        let whole = &req.sources[1].clips();
         assert_eq!((whole.len(), &whole[0].end), (1, &EndRef::EndOfMedia), "a fit makes a whole-video job");
 
         let bad = r#"{ "version": 1, "videos": [ { "input": "a.mp4",

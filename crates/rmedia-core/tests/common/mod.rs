@@ -6,7 +6,9 @@ use std::sync::{Arc, Mutex};
 use rmedia_core::event::{Event, EventSink, RunSummary};
 use rmedia_core::exec::{self, RunConfig};
 use rmedia_core::plan::{self, Caps, Plan};
-use rmedia_core::request::{BatchRequest, ClipRequest, Options, Origin, PartialOptions, SourceRequest};
+use rmedia_core::request::{
+    BatchRequest, ClipRequest, CutSource, Options, Origin, PartialOptions, SourceRequest,
+};
 use rmedia_core::tools::{LocateOptions, Tools};
 use rmedia_core::{EndSpec, Ts};
 use tokio_util::sync::CancellationToken;
@@ -44,7 +46,8 @@ pub fn request(source: &Path, clips: Vec<ClipRequest>, defaults: Options) -> Bat
         defaults,
         sources: vec![SourceRequest {
             path: source.to_path_buf(),
-            clips,
+            cuts: CutSource::Clips(clips),
+            start_timecode: None,
             overrides: PartialOptions::default(),
             origin: Origin::Cli,
         }],

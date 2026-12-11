@@ -6,8 +6,8 @@ use rmedia_core::exec::{self, RunConfig};
 use rmedia_core::input::cliplist;
 use rmedia_core::plan::{self, Plan};
 use rmedia_core::request::{
-    AudioSel, BatchRequest, ClipRequest, MULTI_SOURCE_NAME_TEMPLATE, Options, Origin, PartialOptions,
-    SourceRequest, StreamSelection, SubSel,
+    AudioSel, BatchRequest, ClipRequest, CutSource, MULTI_SOURCE_NAME_TEMPLATE, Options, Origin,
+    PartialOptions, SourceRequest, StreamSelection, SubSel,
 };
 use rmedia_core::{EndSpec, Ts, doctor};
 
@@ -94,7 +94,8 @@ pub async fn run(cli: &Cli, args: &ClipArgs) -> u8 {
             .iter()
             .map(|p| SourceRequest {
                 path: absolute(p),
-                clips: clips.clone(),
+                cuts: CutSource::Clips(clips.clone()),
+                start_timecode: None,
                 overrides: PartialOptions::default(),
                 origin: Origin::Cli,
             })

@@ -131,7 +131,7 @@ Where one clip came from (FR-017), carried to the dry run, the results and the d
 | `Cli`, `Gui`, `Line`, `JsonPath` | as today | as today |
 | `Chapter` | `number: u32` (1-based), `title: Option<String>` | `chapter 3 "Setup"` |
 | `EdlEvent` | `file`, `line: usize`, `event: u32`, `reel: String`, `clip_name: Option<String>` | `cuts.edl:14 event 003` |
-| `ListLine` | `file`, `line: usize`, `kind: CutListKind` | `chapters.txt:4` |
+| `ListLine` | `file`, `line: usize`, `list_kind: CutListKind` (not `kind`: that is the tag) | `chapters.txt:4` |
 
 `Origin` serialises with a `kind` tag today; the new variants only add values (FR-018). Manifest
 clips may carry it as an informational `from` object, which the desktop writes so that its

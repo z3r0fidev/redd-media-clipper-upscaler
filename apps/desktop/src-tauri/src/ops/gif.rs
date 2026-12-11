@@ -83,7 +83,7 @@ impl AppState {
         };
         let cancel = task.cancel.clone();
         let result = async {
-            use rmedia_core::request::{ClipRequest, OnExists, Origin, SourceRequest};
+            use rmedia_core::request::{ClipRequest, CutSource, OnExists, Origin, SourceRequest};
             // The core re-checks every option (the page's values are untrusted). Nothing is
             // written: an existing output must not make the plan skip the job.
             let req = BatchRequest {
@@ -95,13 +95,14 @@ impl AppState {
                 },
                 sources: vec![SourceRequest {
                     path: path.clone(),
-                    clips: vec![ClipRequest {
+                    cuts: CutSource::Clips(vec![ClipRequest {
                         start: start.into(),
                         end: end.into(),
                         name: None,
                         overrides: PartialOptions::default(),
                         origin: Origin::Gui,
-                    }],
+                    }]),
+                    start_timecode: None,
                     overrides: PartialOptions::default(),
                     origin: Origin::Gui,
                 }],

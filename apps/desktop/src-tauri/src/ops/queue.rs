@@ -37,7 +37,8 @@ impl AppState {
                 .iter()
                 .map(|p| rmedia_core::request::SourceRequest {
                     path: p.clone(),
-                    clips: clips.clone(),
+                    cuts: rmedia_core::request::CutSource::Clips(clips.clone()),
+                    start_timecode: None,
                     overrides: PartialOptions::default(),
                     origin: rmedia_core::request::Origin::Gui,
                 })

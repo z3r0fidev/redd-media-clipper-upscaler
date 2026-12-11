@@ -21,7 +21,9 @@ use crate::exec::process::run_capture;
 use crate::plan::{self, Caps, JobSpec};
 use crate::preset::PresetRegistry;
 use crate::probe::{INPUT_PROTOCOLS, file_arg};
-use crate::request::{BatchRequest, ClipRequest, OnExists, Options, Origin, PartialOptions, SourceRequest};
+use crate::request::{
+    BatchRequest, ClipRequest, CutSource, OnExists, Options, Origin, PartialOptions, SourceRequest,
+};
 use crate::time::{EndSpec, Ts};
 use crate::tools::Tools;
 
@@ -93,13 +95,14 @@ pub async fn planned_job(
         },
         sources: vec![SourceRequest {
             path: path.to_path_buf(),
-            clips: vec![ClipRequest {
+            cuts: CutSource::Clips(vec![ClipRequest {
                 start: start.into(),
                 end: end.into(),
                 name: None,
                 overrides: PartialOptions::default(),
                 origin: Origin::Gui,
-            }],
+            }]),
+            start_timecode: None,
             overrides: PartialOptions::default(),
             origin: Origin::Gui,
         }],

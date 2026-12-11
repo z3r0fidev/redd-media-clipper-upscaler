@@ -137,7 +137,7 @@ user-visible change yet: every existing test passes, and T004's snapshots change
   - Compute `whole` (`start == 0 && end == EndOfMedia`) from the resolved values, so the
     whole-video paths of upscale (`cli/commands/upscale.rs`) and gif (`gif.rs`) still work.
   - All tests pass, and T004 is unchanged.
-- [ ] T009 Refactor step 2 of 3 (sources). In `core/request.rs`:
+- [X] T009 Refactor step 2 of 3 (sources). In `core/request.rs`:
   - replace `SourceRequest.clips` with `cuts: CutSource`, adding only the
     `CutSource::Clips(Vec<ClipRequest>)` variant for now;
   - add `SourceRequest.start_timecode: Option<StartTimecode>`;
@@ -154,6 +154,11 @@ user-visible change yet: every existing test passes, and T004's snapshots change
 
   Move the per-source loop of `plan_source` into `core/plan/cutsource.rs`
   (`expand_and_resolve`), so later stories don't grow `planner.rs`. Behaviour is unchanged.
+
+  Done 2026-12-11. The loop is `Planner::plan_cuts`. Pulled forward from T010/T011, because
+  `Origin::ListLine` and `Origin`'s `Display` need them: `CutListKind`, `display_safe` (which
+  strips whole ANSI sequences) and the three `origin_fields` arms in `cli/render.rs`. The field
+  is `list_kind`, because `kind` is the serde tag (contracts/json-output.md).
 - [ ] T010 Refactor step 3 of 3 (showing origins).
   - Add `PlannedJob.origin`, set at its single construction site (`planner.rs` ~563).
   - In `cli/render.rs`, add `origin` (a tagged object) to `job_doc`, and give `origin_fields`

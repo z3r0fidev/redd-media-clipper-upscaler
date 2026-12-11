@@ -2,7 +2,9 @@
 
 use rmedia_core::gif::target::GifTargetRegistry;
 use rmedia_core::preset::PresetSource;
-use rmedia_core::request::{BatchRequest, ClipRequest, Mode, Origin, PartialOptions, SourceRequest};
+use rmedia_core::request::{
+    BatchRequest, ClipRequest, CutSource, Mode, Origin, PartialOptions, SourceRequest,
+};
 use rmedia_core::upscale::estimate::human_bytes;
 use rmedia_core::{EndSpec, Ts, doctor, plan, settings};
 use serde_json::json;
@@ -51,7 +53,8 @@ pub async fn run(cli: &Cli, args: &GifArgs) -> u8 {
             .iter()
             .map(|p| SourceRequest {
                 path: absolute(p),
-                clips: vec![range.clone()],
+                cuts: CutSource::Clips(vec![range.clone()]),
+                start_timecode: None,
                 overrides: PartialOptions::default(),
                 origin: Origin::Cli,
             })

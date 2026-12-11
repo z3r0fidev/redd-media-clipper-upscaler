@@ -1,7 +1,9 @@
 //! `rmedia upscale` (002 US1): each input video, whole, made phone-ready for a device preset.
 
 use rmedia_core::preset::{PresetRegistry, PresetSource, VideoCodec};
-use rmedia_core::request::{BatchRequest, ClipRequest, Mode, Origin, PartialOptions, SourceRequest};
+use rmedia_core::request::{
+    BatchRequest, ClipRequest, CutSource, Mode, Origin, PartialOptions, SourceRequest,
+};
 use rmedia_core::upscale::prepare_plan;
 use rmedia_core::{EndSpec, Ts, doctor, plan, settings};
 use serde_json::json;
@@ -60,7 +62,8 @@ pub async fn run(cli: &Cli, args: &UpscaleArgs) -> u8 {
             .iter()
             .map(|p| SourceRequest {
                 path: absolute(p),
-                clips: vec![whole.clone()],
+                cuts: CutSource::Clips(vec![whole.clone()]),
+                start_timecode: None,
                 overrides: PartialOptions::default(),
                 origin: Origin::Cli,
             })
