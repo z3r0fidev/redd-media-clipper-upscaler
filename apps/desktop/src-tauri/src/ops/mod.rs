@@ -39,6 +39,7 @@ use tokio_util::sync::CancellationToken;
 use crate::media_server::MediaServer;
 
 mod allowed;
+mod cutlist;
 mod fit;
 mod gif;
 mod previews;
@@ -48,6 +49,7 @@ mod smart;
 mod upscale;
 
 pub use allowed::*;
+pub use cutlist::*;
 pub use fit::*;
 pub use gif::*;
 pub use previews::*;

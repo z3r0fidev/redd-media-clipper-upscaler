@@ -38,6 +38,7 @@ pub fn clip(start: f64, end: EndSpec) -> ClipRequest {
         name: None,
         overrides: PartialOptions::default(),
         origin: Origin::Cli,
+        from: None,
     }
 }
 

@@ -1,0 +1,8 @@
+---
+source: crates/rmedia-cli/tests/dry_run_cut_lists.rs
+expression: text
+---
+#1   would write: [DIR]/out/a_001_00-00-02.000_00-00-03.000.mkv
+     from [DIR]/a.mkv  00:00:02.000 → 00:00:03.000  [accurate]
+     as written: 50f (frame 50) → +25f (frame 75)
+1 clip(s) planned, 0 would be skipped. Nothing was written (dry run).

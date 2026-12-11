@@ -24,6 +24,7 @@ fn request(src: &Path, start: TimeRef, end: EndRef, opts: Options) -> BatchReque
                 name: None,
                 overrides: PartialOptions::default(),
                 origin: Origin::Cli,
+                from: None,
             }]),
             start_timecode: None,
             overrides: PartialOptions::default(),

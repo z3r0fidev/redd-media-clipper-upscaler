@@ -38,7 +38,9 @@ file use its own `file:line`.
 ## CSV
 
 New optional columns, after the existing ones: `chapters`, `cut_list`, `cut_list_kind`,
-`edl_source`, `start_timecode`. A row with `chapters` (`all` or a number selection) or `cut_list`
+`edl_source`, `start_timecode`, then `from` (a clip's origin as JSON, written by exports). A row
+with `chapters` (`all`, a number selection, or the JSON object `{"numbers": …, "titles": […]}`
+for titles) or `cut_list`
 expands to that video's clips; it must leave `start`, `end`, `duration` and `name` empty (an
 error with the line otherwise). Clip rows' time cells take the new forms. `start_timecode` is
 per video: a blank cell takes the value another row of that video gives (`none` included), and

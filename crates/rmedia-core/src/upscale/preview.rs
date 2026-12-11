@@ -101,6 +101,7 @@ pub async fn planned_job(
                 name: None,
                 overrides: PartialOptions::default(),
                 origin: Origin::Gui,
+                from: None,
             }]),
             start_timecode: None,
             overrides: PartialOptions::default(),

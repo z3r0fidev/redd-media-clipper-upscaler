@@ -125,3 +125,38 @@ Reviewers: `security-auditor`, `senior-code-reviewer` (read-only). No high findi
 
 Kept (design notes, not defects): warnings use `INVALID_INPUT` at warning severity; a list
 entirely past the video gives per-line errors, not one summary (R7).
+
+## US5 story review (T061), 2026-12-11
+
+Scope: `ClipRequest.from`, `cutlist/expand.rs` (`expand`, `chapter_rows`, `resolve_field`),
+manifest `chapters`/`cut_list`/`from` in JSON and CSV (readers, writers, `CutListPolicy`), the
+dry-run warning origins, the desktop's `resolve_time`, `chapters`, `load_cut_list`,
+`cut_by_chapters` and expanding `load_manifest`, and the UI (Import cut list…, Cut by chapters…,
+origin labels, transition badges, reorder, resolved times).
+Reviewers: `security-auditor`, `senior-code-reviewer` (read-only).
+
+| # | From | Severity | Finding | Outcome |
+|---|---|---|---|---|
+| C5-H1 | senior | High | The desktop dropped a video's `start_timecode` (`merge` copied only options and clips), so a manifest's timecode clips planned against the file's own track, unlike the CLI; `resolve_time` ignored it too | Fixed: `VideoEntry.start_timecode`, kept by `merge`; `resolve_time`/`resolve_field` take the override; the resolved-time cache is keyed by it. Tests: vitest (merge, the call), bridge (`00:00:10:12` at a `00:00:10:00` start is 0.48 s) |
+| C5-H2 | senior | High | `ensureResolved` re-asked for every value still in flight on each re-render (N² ffprobe runs on a large import), failures were retried forever, and `resolve_time` used the uncached probe | Fixed: one request per value (in-flight set), failures kept, the cached probe. Test: two concurrent calls make one request |
+| S5-M1 | security | Medium | Opening a manifest probed every `chapters`/`cut_list` source it named, any path (an existence check and probe errors for e.g. `/etc/shadow`) | Fixed: such a source must be a video file the app may read, else refused unprobed. Bridge test |
+| S5-M2 | security | Medium | A manifest could read any file inside a picked folder as its `cut_list` (a key, a `.env`), and parse errors quote lines | Fixed: a picked file, or a `.txt`/`.edl`/`.csv` in a picked folder. Bridge test (`picked/id_key` refused, its contents not shown) |
+| C5-M1 | senior | Medium | `editTime` patched the clip at the old index after its await; a move or removal meanwhile edited another row | Fixed: the clip is found again after the call; if it changed, the field says so. Vitest |
+| C5-M2 | senior | Medium | A value the source refused showed "…" forever | Fixed: the reason, in the danger colour, under the field |
+| C5-M3 | senior | Medium | Expansion planned with the default `on_exists` (skip/error), so outputs that collide could refuse an import | Fixed: expansion plans with `rename` (names are kept; only paths would change) |
+| C5-M4 | senior | Medium | The CSV writer dropped chapter titles (a titles-only selection could not be read back) | Fixed: with titles, the cell holds the JSON manifest's object, read back the same way. Unit test |
+| C5-L1 | senior | Low | `needsSource` was narrower than the core grammar (`1:2:3;4`) | Fixed |
+| C5-L2 | senior | Low | A finished import closed whichever dialog was open; Escape closed a busy dialog | Fixed |
+| C5-L3 | senior | Low | Row error marks stayed on a position after a move or removal | Fixed: the video's marks are cleared |
+| C5-L4 | senior | Low | A doc comment was left above `source_names` | Fixed |
+| C5-L6 | senior | Low | `contracts/tauri-commands.md` drifted (`CutImport`, `ResolvedField`, `expand_for_source`) | Fixed; `manifest.md` gains `from` and the titles cell |
+| S5-L3 | security | Low | Picked lists of every kind share one allow-list set | Kept: the user picked the file either way |
+| S5-L4 | security | Low | The cut list's path is checked canonicalized, then read by its written path | Kept: needs write access to the picked folder in a tiny window; noted for Phase 8 |
+| C5-L5 | senior | Low | EDL source names are shown `display_safe`, then matched raw | Kept: rewrites only control and bidi characters, not seen in real reel names |
+| C5-L7 | senior | Low | A source whose every entry is skipped expands to no clips | Kept: `runnable()` leaves it out of planning; the skips are in the report |
+
+Known difference (documented in the contract and `validation.md`): expanded chapters take
+`{index}` from the row's position, not the chapter number. `cutlist::expand_for_source` in the
+tasks became `cutlist::expand::expand` (whole requests, so SC-006 parity uses the real planner).
+YouTube and LosslessCut entries now carry `Origin::ListLine` as the contract says, and dry-run
+text warnings print their origin.

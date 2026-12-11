@@ -595,11 +595,11 @@ The `bridge.rs` test shows that the CLI and the desktop give the same clips (SC-
 
 ### Tests for User Story 5 (write first)
 
-- [ ] T053 [P] [US5] `cli-tests/snapshots/`: insta snapshots of the dry-run text and JSON for
+- [X] T053 [P] [US5] `cli-tests/snapshots/`: insta snapshots of the dry-run text and JSON for
   chapters, timecode, EDL (with a dissolve and skipped events), YouTube and LosslessCut. Check
   that the dry run creates no files. These pin `written`, `frames`, `transition`, `origin`,
   `cut_lists[]` and `skipped`.
-- [ ] T054 [P] [US5] Manifest unit tests in `core/input/manifest_json.rs` and `manifest_csv.rs`
+- [X] T054 [P] [US5] Manifest unit tests in `core/input/manifest_json.rs` and `manifest_csv.rs`
   (contracts/manifest.md):
   - `chapters: "all"` and `{numbers, titles}`;
   - `cut_list {path, kind, edl_source}`, with the path relative to the manifest;
@@ -607,7 +607,7 @@ The `bridge.rs` test shows that the CLI and the desktop give the same clips (SC-
   - a CSV row with `chapters`/`cut_list` and also `start` is an error with its line;
   - clips with a `from` origin read and write unchanged;
   - `batch` runs a manifest with `chapters` and `cut_list` sources.
-- [ ] T055 [P] [US5] `apps/desktop/src-tauri/tests/bridge.rs`:
+- [X] T055 [P] [US5] `apps/desktop/src-tauri/tests/bridge.rs`:
   - `cut_by_chapters` and `load_cut_list` (every kind) return explicit clips with `from`
     origins. Planned, they give the same starts, ends, names and order as the CLI's dry-run JSON
     for the same inputs (SC-006);
@@ -617,7 +617,7 @@ The `bridge.rs` test shows that the CLI and the desktop give the same clips (SC-
   - `export_manifest` followed by `load_manifest` gives the same queue;
   - `resolve_time` on `00:00:10:12` at 25 fps gives 10.48 s and frame 262;
   - `parse_time` still refuses timecode.
-- [ ] T056 [P] [US5] vitest in `apps/desktop/src/**/*.test.ts`:
+- [X] T056 [P] [US5] vitest in `apps/desktop/src/**/*.test.ts`:
   - the time field shows the resolved time for timecode;
   - the import dialog sends the chosen kind;
   - queue rows render the origin labels and the transition badge;
@@ -625,7 +625,7 @@ The `bridge.rs` test shows that the CLI and the desktop give the same clips (SC-
 
 ### Implementation for User Story 5
 
-- [ ] T057 [US5] Manifests, in `core/input/manifest_json.rs` and `manifest_csv.rs`:
+- [X] T057 [US5] Manifests, in `core/input/manifest_json.rs` and `manifest_csv.rs`:
   - add the fields and columns `chapters`, `cut_list`, `cut_list_kind`, `edl_source` and `from`;
   - make `clips`, `chapters` and `cut_list` mutually exclusive;
   - test (moved from T014): `batch` with a manifest whose `chapters` sources have no chapters exits 5;
@@ -634,7 +634,7 @@ The `bridge.rs` test shows that the CLI and the desktop give the same clips (SC-
   - have both writers write the new fields.
 
   `batch` uses these sources (FR-015, FR-016).
-- [ ] T058 [US5] Desktop commands, in `desk/ops/cutlist.rs` (new, re-exported from
+- [X] T058 [US5] Desktop commands, in `desk/ops/cutlist.rs` (new, re-exported from
   `desk/ops/mod.rs`) with `desk/commands.rs` and `desk/lib.rs`:
   - `resolve_time`, `chapters`, `load_cut_list` and `cut_by_chapters`
     (contracts/tauri-commands.md), each expanding through `cutlist::expand_for_source` into
@@ -643,7 +643,7 @@ The `bridge.rs` test shows that the CLI and the desktop give the same clips (SC-
   - picked cut-list files join the allow-list as clip lists do, and a manifest's
     `cut_list.path` must pass `require_allowed` (`desk/ops/allowed.rs`);
   - regenerate the TS bindings.
-- [ ] T059 [US5] Desktop UI, in `ui/`:
+- [X] T059 [US5] Desktop UI, in `ui/`:
   - `api.ts`: the new commands;
   - `manifest.ts`: `ClipEntry.from`;
   - `Sources.svelte`: **Cut by chapters…**, with a check box per chapter;
@@ -651,13 +651,19 @@ The `bridge.rs` test shows that the CLI and the desktop give the same clips (SC-
     origin label and transition badge on each row;
   - the time fields in `Player.svelte` and the queue editor call `resolve_time` when a source is
     selected, and show the resolved clock time.
-- [ ] T060 [US5] Make T053–T056 pass. Do a manual desktop check on Xvfb `:99` (quickstart,
+- [X] T060 [US5] Make T053–T056 pass. Do a manual desktop check on Xvfb `:99` (quickstart,
   SC-006) and record the steps and results in `validation.md`.
-- [ ] T061 [US5] Story review:
+- [X] T061 [US5] Story review:
   - run `senior-code-reviewer`, and `security-auditor` (manifest `cut_list.path` handling, the
     desktop allow-list, file contents in error messages);
   - run the MinGW Windows check, and CI on Linux and Windows;
   - record the findings in `progress.md`, and fix every high and medium finding.
+  - Done 2026-12-11: senior C5-H1/H2 and M1–M4, security S5-M1/M2 fixed with tests; lows
+    fixed or kept with reasons (`progress.md` › US5). Notes: `expand_for_source` became
+    `cutlist::expand::expand` (whole requests through the real planner); `Player.svelte` has no
+    time text fields, so the queue editor resolves times; dry-run warnings print their origin;
+    expanded chapters take `{index}` from the row position (contract). MinGW check passed; CI
+    runs on the push.
 
 ---
 

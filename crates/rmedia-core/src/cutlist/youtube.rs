@@ -109,7 +109,8 @@ pub fn parse(path: &Path, text: &str) -> Result<CutList, Vec<Issue>> {
             start: TimeRef::Clock(*at),
             end,
             name: entry_name(title),
-            origin: origin(*n),
+            // Entries name their list kind (contracts/json-output.md › `list_line`).
+            origin: Origin::ListLine { file: path.to_path_buf(), line: *n, list_kind: CutListKind::YouTube },
             note: None,
             identity: None,
             speed: None,
@@ -236,7 +237,10 @@ mod tests {
             ]
         );
         assert!(l.warnings.is_empty(), "{:?}", l.warnings);
-        assert_eq!(l.entries[1].origin, Origin::Line { file: "/w/yt.txt".into(), line: 2 });
+        assert_eq!(
+            l.entries[1].origin,
+            Origin::ListLine { file: "/w/yt.txt".into(), line: 2, list_kind: CutListKind::YouTube }
+        );
     }
 
     #[test]

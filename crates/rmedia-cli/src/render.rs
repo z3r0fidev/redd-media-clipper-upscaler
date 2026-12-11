@@ -197,7 +197,11 @@ impl Output {
             }
         }
         for i in plan.issues.iter().filter(|i| i.severity == Severity::Warning) {
-            println!("warning: {}", display_safe(&i.message));
+            // Where it is, when that's a file (a list's line, a manifest's path).
+            match &i.origin {
+                Origin::Cli | Origin::Gui => println!("warning: {}", display_safe(&i.message)),
+                o => println!("warning: {}: {}", display_safe(&o.to_string()), display_safe(&i.message)),
+            }
         }
         // "The MP4 would be smaller", once per run (US3 scenario 2).
         let hint = plan.jobs.iter().find_map(|j| match &j.spec {

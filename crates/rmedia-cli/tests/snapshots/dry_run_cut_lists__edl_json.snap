@@ -1,0 +1,205 @@
+---
+source: crates/rmedia-cli/tests/dry_run_cut_lists.rs
+expression: json
+---
+{
+  "cut_lists": [
+    {
+      "clips": 2,
+      "fcm": "non_drop",
+      "file": "[DIR]/cuts.edl",
+      "frame_rate": "25/1",
+      "kind": "edl",
+      "skipped": [
+        {
+          "code": "EDL_TRANSITION_OUTGOING",
+          "message": "the outgoing side of a dissolve or wipe has no length",
+          "origin": {
+            "clip_name": "a.mkv",
+            "event": 2,
+            "file": "[DIR]/cuts.edl",
+            "kind": "edl_event",
+            "line": 5,
+            "reel": "AX"
+          }
+        },
+        {
+          "code": "EDL_AUDIO_ONLY",
+          "message": "audio only",
+          "origin": {
+            "event": 3,
+            "file": "[DIR]/cuts.edl",
+            "kind": "edl_event",
+            "line": 9,
+            "reel": "AX"
+          }
+        }
+      ],
+      "source": "[DIR]/a.mkv",
+      "start_timecode": "01:00:00:00",
+      "title": "dissolve test",
+      "vfr": false
+    }
+  ],
+  "issues": [],
+  "jobs": [
+    {
+      "argv": [
+        "-hide_banner",
+        "-nostdin",
+        "-n",
+        "-loglevel",
+        "warning",
+        "-progress",
+        "pipe:1",
+        "-nostats",
+        "-stats_period",
+        "0.25",
+        "-ss",
+        "1.000000",
+        "-protocol_whitelist",
+        "file,pipe",
+        "-i",
+        "file:[DIR]/a.mkv",
+        "-t",
+        "1.000000",
+        "-map",
+        "0:0",
+        "-map_metadata",
+        "0",
+        "-map_chapters",
+        "-1",
+        "-metadata",
+        "timecode=",
+        "-metadata:s:v",
+        "timecode=",
+        "-fps_mode",
+        "passthrough",
+        "-c:v",
+        "libx264",
+        "-vf",
+        "crop=trunc(iw/2)*2:trunc(ih/2)*2",
+        "-preset",
+        "medium",
+        "-crf",
+        "18",
+        "-pix_fmt",
+        "yuv420p",
+        "-f",
+        "matroska",
+        "file:[DIR]/out/.a_001_a.rmedia~[RUN]-1.part"
+      ],
+      "frames": {
+        "end": 50,
+        "start": 25
+      },
+      "id": 1,
+      "mode": "accurate",
+      "origin": {
+        "clip_name": "a.mkv",
+        "event": 1,
+        "file": "[DIR]/cuts.edl",
+        "kind": "edl_event",
+        "line": 3,
+        "reel": "AX"
+      },
+      "output": "[DIR]/out/a_001_a.mkv",
+      "requested": {
+        "end": 2.0,
+        "start": 1.0
+      },
+      "source": "[DIR]/a.mkv",
+      "status": "planned",
+      "warnings": [],
+      "written": {
+        "end": "01:00:02:00",
+        "start": "01:00:01:00"
+      }
+    },
+    {
+      "argv": [
+        "-hide_banner",
+        "-nostdin",
+        "-n",
+        "-loglevel",
+        "warning",
+        "-progress",
+        "pipe:1",
+        "-nostats",
+        "-stats_period",
+        "0.25",
+        "-ss",
+        "5.200000",
+        "-protocol_whitelist",
+        "file,pipe",
+        "-i",
+        "file:[DIR]/a.mkv",
+        "-t",
+        "0.800000",
+        "-map",
+        "0:0",
+        "-map_metadata",
+        "0",
+        "-map_chapters",
+        "-1",
+        "-metadata",
+        "timecode=",
+        "-metadata:s:v",
+        "timecode=",
+        "-fps_mode",
+        "passthrough",
+        "-c:v",
+        "libx264",
+        "-vf",
+        "crop=trunc(iw/2)*2:trunc(ih/2)*2",
+        "-preset",
+        "medium",
+        "-crf",
+        "18",
+        "-pix_fmt",
+        "yuv420p",
+        "-f",
+        "matroska",
+        "file:[DIR]/out/.a_002_a.rmedia~[RUN]-2.part"
+      ],
+      "frames": {
+        "end": 150,
+        "start": 130
+      },
+      "id": 2,
+      "mode": "accurate",
+      "origin": {
+        "clip_name": "a.mkv",
+        "event": 2,
+        "file": "[DIR]/cuts.edl",
+        "kind": "edl_event",
+        "line": 6,
+        "reel": "AX"
+      },
+      "output": "[DIR]/out/a_002_a.mkv",
+      "requested": {
+        "end": 6.0,
+        "start": 5.2
+      },
+      "source": "[DIR]/a.mkv",
+      "status": "planned",
+      "transition": {
+        "frames": 10,
+        "kind": "dissolve"
+      },
+      "warnings": [],
+      "written": {
+        "end": "01:00:06:00",
+        "start": "01:00:05:05"
+      }
+    }
+  ],
+  "run_id": "[REDACTED]",
+  "schema": 1,
+  "summary": {
+    "errors": 0,
+    "planned": 2,
+    "skipped": 0
+  },
+  "type": "plan"
+}

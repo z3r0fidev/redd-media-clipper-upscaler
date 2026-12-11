@@ -1,0 +1,85 @@
+---
+source: crates/rmedia-cli/tests/dry_run_cut_lists.rs
+expression: json
+---
+{
+  "issues": [],
+  "jobs": [
+    {
+      "argv": [
+        "-hide_banner",
+        "-nostdin",
+        "-n",
+        "-loglevel",
+        "warning",
+        "-progress",
+        "pipe:1",
+        "-nostats",
+        "-stats_period",
+        "0.25",
+        "-ss",
+        "2.000000",
+        "-protocol_whitelist",
+        "file,pipe",
+        "-i",
+        "file:[DIR]/a.mkv",
+        "-t",
+        "1.000000",
+        "-map",
+        "0:0",
+        "-map_metadata",
+        "0",
+        "-map_chapters",
+        "-1",
+        "-metadata",
+        "timecode=",
+        "-metadata:s:v",
+        "timecode=",
+        "-fps_mode",
+        "passthrough",
+        "-c:v",
+        "libx264",
+        "-vf",
+        "crop=trunc(iw/2)*2:trunc(ih/2)*2",
+        "-preset",
+        "medium",
+        "-crf",
+        "18",
+        "-pix_fmt",
+        "yuv420p",
+        "-f",
+        "matroska",
+        "file:[DIR]/out/.a_001_00-00-02.000_00-00-03.000.rmedia~[RUN]-1.part"
+      ],
+      "frames": {
+        "end": 75,
+        "start": 50
+      },
+      "id": 1,
+      "mode": "accurate",
+      "origin": {
+        "kind": "cli"
+      },
+      "output": "[DIR]/out/a_001_00-00-02.000_00-00-03.000.mkv",
+      "requested": {
+        "end": 3.0,
+        "start": 2.0
+      },
+      "source": "[DIR]/a.mkv",
+      "status": "planned",
+      "warnings": [],
+      "written": {
+        "end": "+25f",
+        "start": "50f"
+      }
+    }
+  ],
+  "run_id": "[REDACTED]",
+  "schema": 1,
+  "summary": {
+    "errors": 0,
+    "planned": 1,
+    "skipped": 0
+  },
+  "type": "plan"
+}

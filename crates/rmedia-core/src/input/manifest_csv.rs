@@ -12,7 +12,7 @@ use crate::request::{
 use crate::time::{EndRef, TimeRef, Ts};
 use crate::upscale::{MAX_CRF, PartialUpscale};
 
-const COLUMNS: [&str; 35] = [
+const COLUMNS: [&str; 40] = [
     "input",
     "start",
     "end",
@@ -48,6 +48,11 @@ const COLUMNS: [&str; 35] = [
     "fit_max_length",
     "fit_allow_trim",
     "start_timecode",
+    "chapters",
+    "cut_list",
+    "cut_list_kind",
+    "edl_source",
+    "from",
 ];
 
 /// Columns a plain 001 manifest has; the `upscale_*` and `gif_*` ones are written only when
@@ -61,14 +66,27 @@ const GIF_END: usize = GIF_COLUMNS + 16;
 const FIT_COLUMNS: usize = GIF_END + 1;
 /// `start_timecode` (feature 006): per video, after the `fit*` columns.
 const TC_COLUMN: usize = FIT_COLUMNS + 4;
-const _: () = assert!(TC_COLUMN + 1 == COLUMNS.len());
+/// `chapters`, `cut_list`, `cut_list_kind`, `edl_source` (feature 006), then `from`.
+const CUT_COLUMNS: usize = TC_COLUMN + 1;
+const FROM_COLUMN: usize = CUT_COLUMNS + 4;
+const _: () = assert!(FROM_COLUMN + 1 == COLUMNS.len());
 /// `mode`'s place among the clip columns.
 const MODE_COLUMN: usize = 5;
 
+/// Reads and parses a CSV manifest; any cut list it names is read.
 pub fn load(path: &Path, cli: &Options) -> Result<BatchRequest, Vec<Issue>> {
+    load_with(path, cli, &super::any_cut_list)
+}
+
+/// [`load`], reading only the cut lists `policy` allows.
+pub fn load_with(
+    path: &Path,
+    cli: &Options,
+    policy: super::CutListPolicy,
+) -> Result<BatchRequest, Vec<Issue>> {
     match super::read_capped(path) {
         Ok(bytes) => match String::from_utf8(bytes) {
-            Ok(text) => parse(path, &text, cli),
+            Ok(text) => parse_with(path, &text, cli, policy),
             Err(e) => Err(vec![issue(
                 path,
                 crate::input::cliplist::utf8_error_line(e.as_bytes(), &e),
@@ -80,6 +98,16 @@ pub fn load(path: &Path, cli: &Options) -> Result<BatchRequest, Vec<Issue>> {
 }
 
 pub fn parse(path: &Path, text: &str, cli: &Options) -> Result<BatchRequest, Vec<Issue>> {
+    parse_with(path, text, cli, &super::any_cut_list)
+}
+
+/// [`parse`], reading only the cut lists `policy` allows.
+pub fn parse_with(
+    path: &Path,
+    text: &str,
+    cli: &Options,
+    policy: super::CutListPolicy,
+) -> Result<BatchRequest, Vec<Issue>> {
     let text = text.trim_start_matches('\u{feff}');
     let base = path.parent().map(Path::to_path_buf).unwrap_or_default();
     let mut rdr = csv::ReaderBuilder::new()
@@ -111,7 +139,13 @@ pub fn parse(path: &Path, text: &str, cli: &Options) -> Result<BatchRequest, Vec
     let can_be_whole = cli.upscale.is_some()
         || cli.gif.is_some()
         || cli.fit.is_some()
-        || headers.iter().any(|h| h.starts_with("upscale_") || h.starts_with("gif_") || h.starts_with("fit"));
+        || headers.iter().any(|h| {
+            h.starts_with("upscale_")
+                || h.starts_with("gif_")
+                || h.starts_with("fit")
+                || h == "chapters"
+                || h == "cut_list"
+        });
     for required in ["input", "start"] {
         let optional = required == "start" && can_be_whole;
         if !optional && !headers.iter().any(|h| h == required) {
@@ -130,6 +164,8 @@ pub fn parse(path: &Path, text: &str, cli: &Options) -> Result<BatchRequest, Vec
     let c_smart = col("smart_fallback");
     let c_fit: Vec<Option<usize>> = COLUMNS[FIT_COLUMNS..TC_COLUMN].iter().map(|c| col(c)).collect();
     let c_tc = col("start_timecode");
+    let (c_ch, c_cl, c_kind, c_edl, c_from) =
+        (col("chapters"), col("cut_list"), col("cut_list_kind"), col("edl_source"), col("from"));
 
     let mut sources: Vec<SourceRequest> = Vec::new();
     for record in rdr.records() {
@@ -164,12 +200,37 @@ pub fn parse(path: &Path, text: &str, cli: &Options) -> Result<BatchRequest, Vec
         .apply(cli);
         let upscaling = on.upscale.is_some() || on.gif.is_some() || on.fit.is_some();
         let no_times = get(c_start).is_none() && get(c_end).is_none() && get(c_dur).is_none();
+        // A `chapters` or `cut_list` row stands for the video's clips (feature 006).
+        let cuts = cut_cells(
+            &base,
+            [get(c_ch), get(c_cl), get(c_kind), get(c_edl)],
+            policy,
+            &mut row_issues,
+            &mut issues,
+        );
+        let declarative = get(c_ch).is_some() || get(c_cl).is_some();
+        if declarative && (!no_times || get(c_name).is_some()) {
+            row_issues
+                .push("a chapters or cut_list row must leave start, end, duration and name empty".into());
+        }
+        if declarative && get(c_from).is_some() {
+            row_issues.push("from belongs on a clip row, not a chapters or cut_list row".into());
+        }
+        let from = match get(c_from).map(serde_json::from_str::<crate::request::ClipFrom>) {
+            None => None,
+            Some(Ok(f)) => Some(f),
+            Some(Err(e)) => {
+                row_issues.push(format!("from: {e}"));
+                None
+            }
+        };
         let start = match get(c_start).map(TimeRef::parse) {
             Some(Ok(t)) => Some(t),
             Some(Err(e)) => {
                 row_issues.push(format!("start: {e}"));
                 None
             }
+            None if declarative => Some(TimeRef::Clock(Ts::ZERO)),
             None if no_times && upscaling => Some(TimeRef::Clock(Ts::ZERO)),
             None => {
                 row_issues.push("start is empty".into());
@@ -222,27 +283,51 @@ pub fn parse(path: &Path, text: &str, cli: &Options) -> Result<BatchRequest, Vec
                 None
             }
         };
+        // A video's rows give either clips, or one `chapters` or `cut_list` row.
+        if let Some(s) = sources.iter().find(|s| s.path == input)
+            && (declarative || !matches!(s.cuts, CutSource::Clips(_)))
+        {
+            row_issues.push(format!(
+                "this video's rows give either clips, chapters or a cut list (see {})",
+                s.origin
+            ));
+        }
         if !row_issues.is_empty() {
             issues.extend(row_issues.into_iter().map(|m| issue(path, line, m)));
+            continue;
+        }
+        let overrides = PartialOptions {
+            mode,
+            smart_fallback,
+            output_dir: get(c_out).map(|o| resolve(&base, Path::new(o))),
+            upscale,
+            gif,
+            fit,
+            ..PartialOptions::default()
+        };
+        if declarative {
+            // Planned-out cut errors (inside the list) are already in `issues`.
+            if let Some(cuts) = cuts {
+                sources.push(SourceRequest {
+                    path: input,
+                    cuts,
+                    start_timecode,
+                    overrides,
+                    origin: Origin::Line { file: path.to_path_buf(), line },
+                });
+            }
             continue;
         }
         let clip = ClipRequest {
             start: start.expect("checked"),
             end: end.expect("checked"),
             name: get(c_name).map(str::to_owned),
-            overrides: PartialOptions {
-                mode,
-                smart_fallback,
-                output_dir: get(c_out).map(|o| resolve(&base, Path::new(o))),
-                upscale,
-                gif,
-                fit,
-                ..PartialOptions::default()
-            },
+            overrides,
             origin: Origin::Line { file: path.to_path_buf(), line },
+            from,
         };
         match sources.iter_mut().find(|s| s.path == input) {
-            // Rows only ever give explicit clips here, so the source's cuts are `Clips`.
+            // Checked above: a video with clip rows has explicit clips.
             Some(s) => {
                 if let CutSource::Clips(c) = &mut s.cuts {
                     c.push(clip);
@@ -264,6 +349,99 @@ pub fn parse(path: &Path, text: &str, cli: &Options) -> Result<BatchRequest, Vec
         issues.push(issue(path, 0, "the manifest contains no clips".into()));
     }
     if issues.is_empty() { Ok(BatchRequest { defaults: cli.clone(), sources }) } else { Err(issues) }
+}
+
+/// A row's `chapters`, `cut_list`, `cut_list_kind` and `edl_source` cells as the video's cuts:
+/// `None` for a clip row or when a cell is wrong (`row_issues`); errors inside the list file go
+/// to `issues` with the file's own lines.
+fn cut_cells(
+    base: &Path,
+    [chapters, list, kind, edl_source]: [Option<&str>; 4],
+    policy: super::CutListPolicy,
+    row_issues: &mut Vec<String>,
+    issues: &mut Vec<Issue>,
+) -> Option<CutSource> {
+    use crate::cutlist::{CutListKind, chapters::ChapterSelect};
+    if list.is_none() {
+        if kind.is_some() {
+            row_issues.push("cut_list_kind needs a cut_list".into());
+        }
+        if edl_source.is_some() {
+            row_issues.push("edl_source needs a cut_list".into());
+        }
+    }
+    match (chapters, list) {
+        (None, None) => None,
+        (Some(_), Some(_)) => {
+            row_issues.push("give only one of chapters or cut_list".into());
+            None
+        }
+        (Some(c), None) if c.eq_ignore_ascii_case("all") => {
+            Some(CutSource::Chapters { select: ChapterSelect::all() })
+        }
+        // Titles: the JSON manifest's object, `{"numbers": "2", "titles": ["Q&A"]}`.
+        (Some(c), None) if c.trim_start().starts_with('{') => {
+            match serde_json::from_str(c)
+                .map_err(|e| e.to_string())
+                .and_then(|v| super::manifest_json::chapter_select(&v, "").map_err(|(_, m)| m))
+            {
+                Ok(select) => Some(CutSource::Chapters { select }),
+                Err(e) => {
+                    row_issues.push(format!("chapters: {e}"));
+                    None
+                }
+            }
+        }
+        (Some(c), None) => match ChapterSelect::parse_numbers(c) {
+            Ok(numbers) => {
+                Some(CutSource::Chapters { select: ChapterSelect { numbers, titles: Vec::new() } })
+            }
+            Err(e) => {
+                row_issues.push(format!("chapters: {e} (or all)"));
+                None
+            }
+        },
+        (None, Some(l)) => {
+            let kind = match kind {
+                None => None,
+                Some(k) if k.eq_ignore_ascii_case("auto") => None,
+                Some(k) => match serde_json::from_value::<CutListKind>(k.to_ascii_lowercase().into()) {
+                    Ok(k) => Some(k),
+                    Err(_) => {
+                        row_issues.push(format!(
+                            "unknown cut-list kind \"{k}\" (expected auto, clips, youtube, edl, losslesscut or losslesscut-frames)"
+                        ));
+                        return None;
+                    }
+                },
+            };
+            let not_edl = "edl_source applies only to an EDL";
+            if edl_source.is_some() && kind.is_some_and(|k| k != CutListKind::Edl) {
+                row_issues.push(not_edl.into());
+                return None;
+            }
+            let list = resolve(base, Path::new(l));
+            if let Err(m) = policy(&list) {
+                row_issues.push(format!("cut_list: {m}"));
+                return None;
+            }
+            match crate::cutlist::load(&list, kind, edl_source) {
+                Ok(cuts) => {
+                    if edl_source.is_some()
+                        && !matches!(&cuts, CutSource::List(c) if c.kind == CutListKind::Edl)
+                    {
+                        row_issues.push(format!("{not_edl}; {} isn't one", list.display()));
+                        return None;
+                    }
+                    Some(cuts)
+                }
+                Err(mut e) => {
+                    issues.append(&mut e);
+                    None
+                }
+            }
+        }
+    }
 }
 
 /// The lowercase word an option enum serializes to (`blur`, `cpu`, …).
@@ -596,12 +774,24 @@ fn resolve(base: &Path, p: &Path) -> PathBuf {
     if p.is_absolute() { p.to_path_buf() } else { base.join(p) }
 }
 
+/// A video's CSV rows: one per clip; a video cut by chapters or a cut list is one row without
+/// times.
+fn rows(s: &SourceRequest) -> Vec<Option<&ClipRequest>> {
+    match &s.cuts {
+        CutSource::Clips(c) => c.iter().map(Some).collect(),
+        CutSource::Chapters { .. } | CutSource::List(_) => vec![None],
+    }
+}
+
 /// Writes a CSV manifest. Per-source options are folded into each row; options CSV cannot express
 /// (container, name template, streams…) are not written — use JSON to keep them.
 pub fn write(req: &BatchRequest) -> String {
-    let resolved = |s: &SourceRequest, c: &ClipRequest| c.overrides.apply(&s.overrides.apply(&req.defaults));
+    let resolved = |s: &SourceRequest, c: Option<&ClipRequest>| {
+        let o = s.overrides.apply(&req.defaults);
+        c.map_or_else(|| o.clone(), |c| c.overrides.apply(&o))
+    };
     let any = |f: &dyn Fn(&Options) -> bool| {
-        req.sources.iter().any(|s| s.clips().iter().any(|c| f(&resolved(s, c))))
+        req.sources.iter().any(|s| rows(s).into_iter().any(|c| f(&resolved(s, c))))
     };
     let upscaled = any(&|o| o.upscale.is_some());
     let gifs = any(&|o| o.gif.is_some());
@@ -625,6 +815,14 @@ pub fn write(req: &BatchRequest) -> String {
     if timecodes {
         columns.push(COLUMNS[TC_COLUMN]);
     }
+    let cut_sources = req.sources.iter().any(|s| !matches!(s.cuts, CutSource::Clips(_)));
+    if cut_sources {
+        columns.extend(&COLUMNS[CUT_COLUMNS..FROM_COLUMN]);
+    }
+    let froms = req.sources.iter().any(|s| s.clips().iter().any(|c| c.from.is_some()));
+    if froms {
+        columns.push(COLUMNS[FROM_COLUMN]);
+    }
     let mut w = csv::Writer::from_writer(Vec::new());
     let _ = w.write_record(&columns);
     let text = |t: &TimeRef| match time_ref_value(t) {
@@ -632,12 +830,13 @@ pub fn write(req: &BatchRequest) -> String {
         v => v.to_string(),
     };
     for s in &req.sources {
-        for c in s.clips() {
+        for c in rows(s) {
             let o = resolved(s, c);
-            let (end, dur) = match &c.end {
-                EndRef::At(t) => (text(t), String::new()),
-                EndRef::Duration(d) => (String::new(), text(d)),
-                EndRef::EndOfMedia => ("end".into(), String::new()),
+            let (start, end, dur) = match c.map(|c| &c.end) {
+                None => (String::new(), String::new(), String::new()),
+                Some(EndRef::At(t)) => (text(&c.expect("a clip").start), text(t), String::new()),
+                Some(EndRef::Duration(d)) => (text(&c.expect("a clip").start), String::new(), text(d)),
+                Some(EndRef::EndOfMedia) => (text(&c.expect("a clip").start), "end".into(), String::new()),
             };
             let mode = match o.mode {
                 Mode::Fast => "fast",
@@ -646,10 +845,10 @@ pub fn write(req: &BatchRequest) -> String {
             };
             let mut row = vec![
                 s.path.to_string_lossy().into_owned(),
-                text(&c.start),
+                start,
                 end,
                 dur,
-                c.name.clone().unwrap_or_default(),
+                c.and_then(|c| c.name.clone()).unwrap_or_default(),
                 mode.to_owned(),
             ];
             if strict {
@@ -681,6 +880,29 @@ pub fn write(req: &BatchRequest) -> String {
             }
             if timecodes {
                 row.push(s.start_timecode.as_ref().map(StartTimecode::written).unwrap_or_default());
+            }
+            if cut_sources {
+                let (mut ch, mut list, mut kind, mut edl) =
+                    (String::new(), String::new(), String::new(), String::new());
+                match &s.cuts {
+                    CutSource::Chapters { select } if select.is_all() => ch = "all".into(),
+                    CutSource::Chapters { select } if select.titles.is_empty() => ch = select.numbers_text(),
+                    // With titles, the JSON manifest's object (read back the same way).
+                    CutSource::Chapters { select } => {
+                        ch = super::manifest_json::chapters_value(select).to_string()
+                    }
+                    CutSource::List(l) => {
+                        list = l.file.to_string_lossy().into_owned();
+                        kind = l.kind.as_str().into();
+                        edl = l.edl_source.clone().unwrap_or_default();
+                    }
+                    CutSource::Clips(_) => {}
+                }
+                row.extend([ch, list, kind, edl]);
+            }
+            if froms {
+                let f = c.and_then(|c| c.from.as_ref());
+                row.push(f.map(|f| serde_json::to_string(f).unwrap_or_default()).unwrap_or_default());
             }
             let _ = w.write_record(row.iter().map(|c| guard(c).into_owned()));
         }
@@ -1100,5 +1322,121 @@ mod tests {
         let clash = "input,start,end,start_timecode\n/v/a.mov,0,1,01:00:00:00\n/v/a.mov,1,2,02:00:00:00\n";
         let e = parse(Path::new("/m/j.csv"), clash, &Options::default()).unwrap_err();
         assert!(e[0].message.contains("differs"), "{e:?}");
+    }
+
+    /// T054: `chapters` and `cut_list` rows (with `cut_list_kind` and `edl_source`), paths
+    /// relative to the manifest, the row's options on the video, and the writer.
+    #[test]
+    fn chapters_and_cut_list_rows() {
+        use crate::cutlist::CutListKind;
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(
+            d.path().join("cuts.edl"),
+            "TITLE: t\nFCM: NON-DROP FRAME\n001  clip_A V C 00:00:01:00 00:00:02:00 01:00:00:00 01:00:01:00\n",
+        )
+        .unwrap();
+        std::fs::write(d.path().join("yt.txt"), "0:00 Intro\n0:30 Middle\n1:00 End\n").unwrap();
+        let text = "input,start,end,duration,name,mode,chapters,cut_list,cut_list_kind,edl_source\n\
+                    talk.mkv,,,,,smart,all,,,\n\
+                    talk2.mkv,,,,,,\"2,4-6\",,,\n\
+                    a.mov,,,,,,,cuts.edl,edl,clip_A\n\
+                    b.mp4,,,,,,,yt.txt,youtube,\n";
+        let m = d.path().join("m.csv");
+        let req = parse(&m, text, &Options::default()).unwrap();
+        assert_eq!(
+            req.sources[0].cuts,
+            CutSource::Chapters { select: crate::cutlist::chapters::ChapterSelect::all() }
+        );
+        assert_eq!(req.sources[0].overrides.mode, Some(Mode::Smart), "the row's options are the video's");
+        let CutSource::Chapters { select } = &req.sources[1].cuts else { panic!() };
+        assert_eq!(select.numbers, vec![2..=2, 4..=6]);
+        let CutSource::List(edl) = &req.sources[2].cuts else { panic!() };
+        assert_eq!(
+            (edl.kind, &edl.file, edl.edl_source.as_deref()),
+            (CutListKind::Edl, &d.path().join("cuts.edl"), Some("clip_A"))
+        );
+        let CutSource::List(yt) = &req.sources[3].cuts else { panic!() };
+        assert_eq!(yt.kind, CutListKind::YouTube);
+
+        let out = write(&req);
+        assert!(out.lines().next().unwrap().contains("chapters,cut_list,cut_list_kind,edl_source"), "{out}");
+        let again = parse(&m, &out, &Options::default()).unwrap();
+        for (a, b) in req.sources.iter().zip(&again.sources) {
+            assert_eq!((&a.path, &a.cuts), (&b.path, &b.cuts));
+        }
+        assert_eq!(again.sources[0].clips().len(), 0);
+        assert_eq!(write(&again), out, "written twice, the same");
+        // Without such sources the columns aren't written.
+        let plain =
+            parse(Path::new("/m/j.csv"), "input,start,end\n/v/a.mp4,1,2\n", &Options::default()).unwrap();
+        assert!(!write(&plain).contains("chapters"));
+
+        // Titles survive a CSV round trip (as the JSON manifest's object in the cell).
+        let titled =
+            "input,chapters\na.mkv,\"{\"\"numbers\"\": \"\"2\"\", \"\"titles\"\": [\"\"Q&A\"\"]}\"\n";
+        let req = parse(&m, titled, &Options::default()).unwrap();
+        let CutSource::Chapters { select } = &req.sources[0].cuts else { panic!() };
+        assert_eq!((select.numbers_text().as_str(), select.titles.clone()), ("2", vec!["Q&A".to_owned()]));
+        let again = parse(&m, &write(&req), &Options::default()).unwrap();
+        assert_eq!(again.sources[0].cuts, req.sources[0].cuts);
+    }
+
+    /// T054: a `chapters` or `cut_list` row with times, a video with both kinds of rows, and
+    /// bad cells are errors with their line; errors inside the list have the list's line.
+    #[test]
+    fn chapters_and_cut_list_row_errors() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("bad.txt"), "0:00 Intro\n0:30 Middle\nnot a chapter\n").unwrap();
+        let text = "input,start,end,name,chapters,cut_list,cut_list_kind,edl_source\n\
+                    a.mkv,0:01,,,all,,,\n\
+                    b.mkv,,,,all,bad.txt,,\n\
+                    c.mkv,,,,some,,,\n\
+                    d.mkv,0:01,0:02,,,,,\n\
+                    d.mkv,,,,all,,,\n\
+                    e.mkv,,,,,bad.txt,premiere,\n\
+                    f.mkv,,,,,bad.txt,clips,A\n\
+                    g.mkv,,,,,,youtube,\n\
+                    h.mkv,,,,,bad.txt,youtube,\n";
+        let m = d.path().join("m.csv");
+        let err = parse(&m, text, &Options::default()).unwrap_err();
+        let at = |line: usize| {
+            err.iter()
+                .filter(|i| matches!(&i.origin, Origin::Line { file, line: l } if file == &m && *l == line))
+                .map(|i| i.message.clone())
+                .collect::<Vec<_>>()
+        };
+        assert!(at(2).iter().any(|m| m.contains("leave start, end, duration and name empty")), "{err:?}");
+        assert!(at(3).iter().any(|m| m.contains("only one of chapters or cut_list")), "{err:?}");
+        assert!(at(4).iter().any(|m| m.contains("chapter selection")), "{err:?}");
+        assert!(at(6).iter().any(|m| m.contains("either clips, chapters or a cut list")), "{err:?}");
+        assert!(at(7).iter().any(|m| m.contains("unknown cut-list kind")), "{err:?}");
+        assert!(at(8).iter().any(|m| m.contains("edl_source applies only to an EDL")), "{err:?}");
+        assert!(at(9).iter().any(|m| m.contains("cut_list_kind needs a cut_list")), "{err:?}");
+        let list = d.path().join("bad.txt");
+        assert!(
+            err.iter().any(|i| matches!(&i.origin, Origin::Line { file, line: 3 } if file == &list)),
+            "an error inside the list has its own line: {err:?}"
+        );
+    }
+
+    /// T054: a clip's `from` cell (the JSON of its origin) reads and writes unchanged.
+    #[test]
+    fn from_cells_round_trip() {
+        let from = r#"{"kind":"edl_event","file":"/w/cuts.edl","line":6,"event":2,"reel":"TST","clip_name":"clip_B","transition":{"kind":"dissolve","frames":10}}"#;
+        let cell = format!("\"{}\"", from.replace('"', "\"\""));
+        let text =
+            format!("input,start,end,name,from\n/v/a.mov,0:01,0:02,clip_B,{cell}\n/v/a.mov,0:03,0:04,,\n");
+        let req = parse(Path::new("/m/j.csv"), &text, &Options::default()).unwrap();
+        let c = req.sources[0].clips();
+        let f = c[0].from.as_ref().unwrap();
+        assert!(matches!(&f.origin, Origin::EdlEvent { event: 2, .. }), "{f:?}");
+        assert_eq!(f.transition, Some(crate::cutlist::EntryNote::Dissolve { frames: 10 }));
+        assert_eq!(c[1].from, None);
+        let again = parse(Path::new("/m/j.csv"), &write(&req), &Options::default()).unwrap();
+        assert_eq!(again.sources[0].clips()[0].from, c[0].from);
+        assert_eq!(again.sources[0].clips()[1].from, None);
+        let bad = "input,start,end,from\n/v/a.mov,0:01,0:02,{nope\n";
+        let e = parse(Path::new("/m/j.csv"), bad, &Options::default()).unwrap_err();
+        assert!(e[0].message.starts_with("from:"), "{e:?}");
     }
 }

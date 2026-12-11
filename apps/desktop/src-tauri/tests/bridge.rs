@@ -237,9 +237,9 @@ async fn outputs_lists_and_manifests_are_confined() {
         json!({"version":1,"videos":[{"input": other_video,"clips":[{"start":1}]},{"input": secret,"clips":[{"start":1}]}]}).to_string(),
     )
     .unwrap();
-    assert!(fresh.load_manifest(&manifest).is_err(), "must be opened with Open manifest…");
+    assert!(fresh.load_manifest(&manifest).await.is_err(), "must be opened with Open manifest…");
     fresh.allow_lists(std::slice::from_ref(&manifest));
-    fresh.load_manifest(&manifest).unwrap();
+    fresh.load_manifest(&manifest).await.unwrap();
     assert!(fresh.probe(&other_video).await.is_ok(), "manifest videos become usable");
     assert!(fresh.probe(&secret).await.is_err(), "non-video entries are not granted");
 }
@@ -950,4 +950,253 @@ async fn fit_targets_plans_and_outcomes_match_the_cli() {
     std::fs::copy(&src, &other).unwrap();
     let err = st.fit_plan(&other, RangeArg { start: 0.0, end: Some(2.0) }, &budget).await.unwrap_err();
     assert!(err.contains("was not opened"), "{err}");
+}
+
+// --- 006 cut lists (T055) -------------------------------------------------------------------
+
+/// The OTIO dissolve sample on the 25 fps timecode fixture: two clips, one a dissolve.
+const DISSOLVE_EDL: &str = "TITLE: dissolve test\nFCM: NON-DROP FRAME\n\
+001  AX V C 01:00:01:00 01:00:02:00 01:00:00:00 01:00:01:00\n* FROM CLIP NAME: a.mkv\n\
+002  AX V C 01:00:03:00 01:00:03:00 01:00:01:00 01:00:01:00\n\
+002  AX V D 010 01:00:05:05 01:00:06:00 01:00:01:00 01:00:02:00\n* FROM CLIP NAME: a.mkv\n* TO CLIP NAME: a.mkv\n";
+
+/// Each job's output file name, start and end, in order.
+fn job_spans(jobs: &[serde_json::Value]) -> Vec<(String, f64, f64)> {
+    jobs.iter()
+        .map(|j| {
+            (
+                Path::new(j["output"].as_str().unwrap()).file_name().unwrap().to_string_lossy().into_owned(),
+                j["requested"]["start"].as_f64().unwrap(),
+                j["requested"]["end"].as_f64().unwrap(),
+            )
+        })
+        .collect()
+}
+
+/// The CLI's dry-run jobs for `args`.
+fn cli_jobs(dir: &Path, args: &[&str]) -> Vec<(String, f64, f64)> {
+    let o = Command::new(cli_bin())
+        .arg("clip")
+        .args(args)
+        .args(["--dry-run", "--json"])
+        .env("RMEDIA_STATE_DIR", dir.join("cli-state"))
+        .env("RMEDIA_CONFIG_DIR", dir.join("cli-config"))
+        .output()
+        .unwrap();
+    assert_eq!(o.status.code(), Some(0), "{args:?}: {}", String::from_utf8_lossy(&o.stderr));
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    job_spans(v["jobs"].as_array().unwrap())
+}
+
+/// The app's planned jobs for an imported queue.
+async fn app_jobs(st: &AppState, manifest: &serde_json::Value) -> Vec<(String, f64, f64)> {
+    let plan = st.plan(manifest).await.unwrap();
+    assert!(!plan.has_errors(), "{:?}", plan.issues);
+    let v = serde_json::to_value(&plan.jobs).unwrap();
+    job_spans(v.as_array().unwrap())
+}
+
+fn clips_of(manifest: &serde_json::Value) -> Vec<serde_json::Value> {
+    manifest["videos"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|v| v["clips"].as_array().unwrap().clone())
+        .collect()
+}
+
+/// SC-006: chapters and every cut-list kind import as explicit clips with `from` origins, and
+/// plan to the same outputs, starts and ends, in the same order, as the CLI's dry run.
+#[tokio::test(flavor = "multi_thread")]
+async fn cut_list_imports_plan_as_the_cli_does() {
+    require_ffmpeg!();
+    assert!(cli_bin().is_file(), "build the CLI first (cargo build -p rmedia-cli) or set RMEDIA_CLI_BIN");
+    let d = tempfile::tempdir().unwrap();
+    let p = |n: &str| d.path().join(n);
+    std::fs::copy(fixture(Fixture::Chapters5Mkv), p("ch.mkv")).unwrap();
+    std::fs::copy(fixture(Fixture::Tc25Ndf), p("a.mkv")).unwrap();
+    std::fs::copy(fixture(Fixture::Gop50Mp4), p("talk.mp4")).unwrap();
+    std::fs::write(p("cuts.edl"), DISSOLVE_EDL).unwrap();
+    std::fs::write(p("yt.txt"), "0:00 Intro\n0:20 Setup\n0:40 Q&A\n").unwrap();
+    std::fs::write(p("llc.csv"), "Start,End,Name\n1.5,4,\"Hello, world\"\n10,,tail\n").unwrap();
+    std::fs::write(p("frames.csv"), "Start,End,Name\n25,100,a\n250,,b\n").unwrap();
+    std::fs::write(p("clips.txt"), "0:01 0:02 one\n0:05 +2 two\n").unwrap();
+    let st = state(d.path()).await;
+    st.allow(&[p("ch.mkv"), p("a.mkv"), p("talk.mp4")]);
+    st.allow_lists(&[p("cuts.edl"), p("yt.txt"), p("llc.csv"), p("frames.csv"), p("clips.txt")]);
+    let s = |n: &str| p(n).to_string_lossy().into_owned();
+
+    // Chapters.
+    let imp = st.cut_by_chapters(&[p("ch.mkv")], Some("1-3"), &[]).await.unwrap();
+    let m = imp.manifest.unwrap();
+    assert_eq!(
+        app_jobs(&st, &m).await,
+        cli_jobs(d.path(), &[&s("ch.mkv"), "--chapters", "--chapters-select", "1-3"])
+    );
+    let clips = clips_of(&m);
+    assert_eq!(clips[0]["from"]["kind"], "chapter");
+    assert_eq!(clips[0]["from"]["number"], 1);
+    assert_eq!(imp.cut_lists.len(), 1);
+
+    // Each list kind.
+    for (list, kind, src, from_kind) in [
+        ("cuts.edl", None, "a.mkv", "edl_event"),
+        ("yt.txt", Some("youtube"), "talk.mp4", "list_line"),
+        ("llc.csv", None, "talk.mp4", "list_line"),
+        ("frames.csv", Some("losslesscut-frames"), "talk.mp4", "list_line"),
+        ("clips.txt", None, "talk.mp4", "line"),
+    ] {
+        let k = kind.map(|k| serde_json::from_value(json!(k)).unwrap());
+        let imp = st.load_cut_list(&p(list), k, &[p(src)], None).await.unwrap();
+        let m = imp.manifest.unwrap_or_else(|| panic!("{list}: {:?}", imp.edl_sources));
+        let mut args = vec![s(src), "--list".into(), s(list)];
+        if let Some(k) = kind {
+            args.extend(["--list-kind".into(), k.into()]);
+        }
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        assert_eq!(app_jobs(&st, &m).await, cli_jobs(d.path(), &args), "{list}");
+        let clips = clips_of(&m);
+        assert!(clips.iter().all(|c| c["from"]["kind"] == from_kind), "{list}: {clips:?}");
+        if list == "cuts.edl" {
+            assert_eq!(clips[1]["from"]["transition"], json!({"kind": "dissolve", "frames": 10}));
+            assert_eq!(imp.cut_lists[0].skipped.len(), 1, "the outgoing side of the dissolve");
+        }
+    }
+}
+
+/// An EDL whose sources the videos don't name asks which to cut; naming one cuts its events.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_edl_with_other_sources_asks_which() {
+    require_ffmpeg!();
+    let d = tempfile::tempdir().unwrap();
+    let src = d.path().join("a.mkv");
+    std::fs::copy(fixture(Fixture::Tc25Ndf), &src).unwrap();
+    let edl = d.path().join("two.edl");
+    std::fs::write(
+        &edl,
+        "TITLE: two\nFCM: NON-DROP FRAME\n\
+         001  AX V C 01:00:01:00 01:00:02:00 01:00:00:00 01:00:01:00\n* FROM CLIP NAME: clip_A.mov\n\
+         002  BX V C 01:00:03:00 01:00:04:00 01:00:01:00 01:00:02:00\n* FROM CLIP NAME: clip_B.mov\n",
+    )
+    .unwrap();
+    let st = state(d.path()).await;
+    st.allow(std::slice::from_ref(&src));
+    assert!(
+        st.load_cut_list(&edl, None, std::slice::from_ref(&src), None)
+            .await
+            .unwrap_err()
+            .contains("Import cut list")
+    );
+    st.allow_lists(std::slice::from_ref(&edl));
+    let ask = st.load_cut_list(&edl, None, std::slice::from_ref(&src), None).await.unwrap();
+    assert!(ask.manifest.is_none());
+    assert_eq!(ask.edl_sources, ["clip_A.mov", "clip_B.mov"]);
+    let one = st.load_cut_list(&edl, None, std::slice::from_ref(&src), Some("clip_B.mov")).await.unwrap();
+    let clips = clips_of(&one.manifest.unwrap());
+    assert_eq!(clips.len(), 1);
+    assert_eq!(clips[0]["from"]["event"], 2);
+}
+
+/// `load_manifest` expands `chapters` and `cut_list` videos; a `cut_list` the user didn't open
+/// is refused unread (its contents never appear in the error); export then load gives the same
+/// queue.
+#[tokio::test(flavor = "multi_thread")]
+async fn manifests_with_cut_sources_expand_and_guard_their_lists() {
+    require_ffmpeg!();
+    let d = tempfile::tempdir().unwrap();
+    let p = |n: &str| d.path().join(n);
+    std::fs::copy(fixture(Fixture::Chapters5Mkv), p("ch.mkv")).unwrap();
+    std::fs::copy(fixture(Fixture::Gop50Mp4), p("talk.mp4")).unwrap();
+    std::fs::create_dir(p("lists")).unwrap();
+    // Read, this file's bad line would be quoted in the error.
+    std::fs::write(p("lists/yt.txt"), "0:00 Intro\nSECRET-LINE\n").unwrap();
+    std::fs::write(
+        p("m.json"),
+        json!({"version":1,"videos":[{"input":"ch.mkv","chapters":"all"},
+                                      {"input":"talk.mp4","cut_list":{"path":"lists/yt.txt","kind":"youtube"}}]})
+        .to_string(),
+    )
+    .unwrap();
+    let st = state(d.path()).await;
+    st.allow_lists(&[p("m.json")]);
+    let err = st.load_manifest(&p("m.json")).await.unwrap_err();
+    assert!(err.contains("was not opened") && err.contains("yt.txt"), "{err}");
+    assert!(!err.contains("SECRET"), "the list's contents must not be shown: {err}");
+
+    // Opened, its errors (with its lines) are the user's to see; fixed, it expands.
+    st.allow_lists(&[p("lists/yt.txt")]);
+    let err = st.load_manifest(&p("m.json")).await.unwrap_err();
+    assert!(err.contains("yt.txt:2"), "{err}");
+    std::fs::write(p("lists/yt.txt"), "0:00 Intro\n0:20 Setup\n0:40 Q&A\n").unwrap();
+    let queue = st.load_manifest(&p("m.json")).await.unwrap();
+    let videos = queue["videos"].as_array().unwrap();
+    assert_eq!(videos[0]["clips"].as_array().unwrap().len(), 5);
+    assert_eq!(videos[1]["clips"][2]["name"], "Q&A");
+    assert_eq!(videos[1]["clips"][2]["from"]["kind"], "list_line");
+    assert!(videos.iter().all(|v| v.get("chapters").is_none() && v.get("cut_list").is_none()), "{queue}");
+
+    // The queue may not carry a cut list for planning: it holds explicit clips only.
+    let sneaky =
+        json!({"version":1,"videos":[{"input": p("talk.mp4"),"cut_list":{"path": p("lists/yt.txt")}}]});
+    assert!(st.plan(&sneaky).await.unwrap_err().contains("can't be read from here"));
+
+    // Export, then load: the same queue, `from` included.
+    let export = p("q.json");
+    st.allowed.lock().unwrap().allow_save(&export);
+    st.export_manifest(&queue, &export).unwrap();
+    st.allow_lists(std::slice::from_ref(&export));
+    let again = st.load_manifest(&export).await.unwrap();
+    assert_eq!(clips_of(&again), clips_of(&queue));
+
+    // Inside a picked folder, a manifest still can't read a file that isn't a cut list (a key,
+    // a `.env`), nor probe a path that isn't a video.
+    let dir = p("picked");
+    std::fs::create_dir(&dir).unwrap();
+    std::fs::write(dir.join("id_key"), "PRIVATE-KEY-LINE\n").unwrap();
+    std::fs::write(dir.join("notes.dat"), "x").unwrap();
+    st.allow(std::slice::from_ref(&dir));
+    for (name, video) in [
+        ("k.json", json!({"input":"talk.mp4","cut_list":{"path":"picked/id_key","kind":"youtube"}})),
+        ("n.json", json!({"input":"picked/notes.dat","chapters":"all"})),
+    ] {
+        std::fs::write(p(name), json!({"version":1,"videos":[video]}).to_string()).unwrap();
+        st.allow_lists(&[p(name)]);
+        let err = st.load_manifest(&p(name)).await.unwrap_err();
+        assert!(!err.contains("PRIVATE"), "{err}");
+        assert!(err.contains("was not opened") || err.contains("only to a video file"), "{err}");
+    }
+}
+
+/// `resolve_time` reads timecode and frame numbers against the source; `parse_time` still
+/// refuses them; `chapters` lists a video's chapters.
+#[tokio::test(flavor = "multi_thread")]
+async fn time_fields_resolve_against_the_source() {
+    require_ffmpeg!();
+    let d = tempfile::tempdir().unwrap();
+    let src = d.path().join("talk.mp4");
+    std::fs::copy(fixture(Fixture::Gop50Mp4), &src).unwrap();
+    let ch = d.path().join("ch.mkv");
+    std::fs::copy(fixture(Fixture::Chapters5Mkv), &ch).unwrap();
+    let st = state(d.path()).await;
+    assert!(st.resolve_time("00:00:10:12", &src, false, None).await.unwrap_err().contains("was not opened"));
+    st.allow(&[src.clone(), ch.clone()]);
+    let r = st.resolve_time("00:00:10:12", &src, false, None).await.unwrap();
+    assert_eq!((r.seconds, r.frame, r.written.as_deref()), (10.48, Some(262), Some("00:00:10:12")));
+    let f = st.resolve_time("+25f", &src, true, None).await.unwrap();
+    assert_eq!((f.seconds, f.length), (1.0, true));
+    let e = st.resolve_time("end", &src, true, None).await.unwrap();
+    assert!(e.to_end && (e.seconds - 60.0).abs() < 0.1, "{e:?}");
+    let c = st.resolve_time("1:30", &src, false, None).await.unwrap();
+    // A video's start_timecode override moves timecode, as it does when planned.
+    let o = st.resolve_time("00:00:10:12", &src, false, Some("00:00:10:00")).await.unwrap();
+    assert_eq!((o.seconds, o.frame), (0.48, Some(12)));
+    assert!(st.resolve_time("00:00:10:12", &src, false, Some("bad")).await.is_err());
+    assert_eq!((c.seconds, c.frame), (90.0, None));
+    assert!(rmedia_desktop::ops::parse_time("00:00:10:12").is_err());
+    assert!(rmedia_desktop::ops::parse_time("250f").is_err());
+
+    let rows = st.chapters(&ch).await.unwrap();
+    assert_eq!(rows.len(), 5);
+    assert_eq!((rows[0].number, rows[0].start, rows[0].end), (1, 0.0, 2.0));
+    assert!(st.chapters(&src).await.unwrap().is_empty());
 }

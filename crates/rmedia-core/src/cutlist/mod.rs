@@ -4,6 +4,7 @@
 
 pub mod chapters;
 pub mod edl;
+pub mod expand;
 pub mod losslesscut;
 pub mod timebase;
 pub mod youtube;
@@ -145,7 +146,7 @@ pub enum EntryEnd {
 }
 
 /// Something about an entry the dry run shows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub enum EntryNote {

@@ -24,6 +24,9 @@ import type { SmartSummary } from "./bindings/SmartSummary";
 import type { FitSummary } from "./bindings/FitSummary";
 import type { Issue } from "./bindings/Issue";
 import type { VideoTarget } from "./bindings/VideoTarget";
+import type { ChapterRow } from "./bindings/ChapterRow";
+import type { CutListReport } from "./bindings/CutListReport";
+import type { ResolvedField } from "./bindings/ResolvedField";
 import type { Manifest } from "./manifest";
 
 export interface PreviewInfo {
@@ -32,7 +35,16 @@ export interface PreviewInfo {
   time_offset: number;
 }
 
-export type PickKind = "video" | "cliplist" | "manifest";
+export type PickKind = "video" | "cliplist" | "cutlist" | "manifest";
+
+/** `load_cut_list` and `cut_by_chapters` (feature 006): explicit clips with their `from`, or the
+ * EDL sources to choose from first (`manifest` is then null). */
+export interface CutImport {
+  manifest: Manifest | null;
+  cut_lists: CutListReport[];
+  warnings: string[];
+  edl_sources?: string[];
+}
 
 /** A clip range in seconds of source time (`end: null` = to the end). */
 export interface RangeArg {
@@ -145,6 +157,14 @@ export const api = {
   parseEnd: (text: string) => invoke<number | string>("parse_end", { text }),
   loadCliplist: (path: string, sources: string[]) => invoke<Manifest>("load_cliplist", { path, sources }),
   loadManifest: (path: string) => invoke<Manifest>("load_manifest", { path }),
+  /** A time field's text (clock time, timecode or `Nf`) resolved against `path` (feature 006). */
+  resolveTime: (text: string, path: string, end: boolean, startTimecode?: string) =>
+    invoke<ResolvedField>("resolve_time", { text, path, end, startTimecode: startTimecode ?? null }),
+  chapters: (path: string) => invoke<ChapterRow[]>("chapters", { path }),
+  loadCutList: (path: string, kind: string, sources: string[], edlSource?: string) =>
+    invoke<CutImport>("load_cut_list", { path, kind, sources, edlSource: edlSource ?? null }),
+  cutByChapters: (sources: string[], select: string | null, titles: string[] = []) =>
+    invoke<CutImport>("cut_by_chapters", { sources, select, titles }),
   exportManifest: (manifest: Manifest, path: string) => invoke<void>("export_manifest", { manifest, path }),
   plan: (manifest: Manifest) => invoke<Plan>("plan", { manifest }),
   run(runId: string, onEvent: (e: Event) => void) {

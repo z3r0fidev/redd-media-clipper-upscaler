@@ -1,0 +1,12 @@
+---
+source: crates/rmedia-cli/tests/dry_run_cut_lists.rs
+expression: text
+---
+#1   would write: [DIR]/out/ch_001_Intro = café.mkv
+     from [DIR]/ch.mkv  00:00:00.000 → 00:00:02.000  [fast]  chapter 1 "Intro = café"
+#2   would write: [DIR]/out/ch_002_日本語 _ slash_ _q_.mkv
+     from [DIR]/ch.mkv  00:00:02.000 → 00:00:04.000  [fast]  chapter 2 "日本語 / slash: "q""
+#3   would write: [DIR]/out/ch_003_Émoji 🎬.mkv
+     from [DIR]/ch.mkv  00:00:04.000 → 00:00:06.000  [fast]  chapter 3 "Émoji 🎬"
+plan: 3 clips from ch.mkv (chapters)
+3 clip(s) planned, 0 would be skipped. Nothing was written (dry run).

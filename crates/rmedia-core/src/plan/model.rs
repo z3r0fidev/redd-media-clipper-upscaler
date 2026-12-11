@@ -144,6 +144,12 @@ pub struct PlannedJob {
     /// Where the clip came from (feature 006): the command line, a list line, a manifest path,
     /// a chapter or an EDL event.
     pub origin: crate::request::Origin,
+    /// The index of the job's source in the request (feature 006: `cutlist::expand`).
+    #[serde(skip)]
+    pub source_index: usize,
+    /// The clip's name as given or imported (a chapter title, an EDL clip name).
+    #[serde(skip)]
+    pub name: Option<String>,
     /// The start and end as written, when either was timecode or a frame number (feature 006).
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]

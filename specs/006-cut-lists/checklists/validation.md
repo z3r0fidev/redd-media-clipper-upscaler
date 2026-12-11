@@ -47,3 +47,30 @@ Insta snapshots before 006 (20), which must stay unchanged except where a task s
   59.94, 60; MKV and MP4; accurate and smart; timecode and `Nf`; clip `[2 s + 3 frames, 4 s + 7
   frames)`), with no half-frame bias. Fast mode starts on the keyframe before (frame 50 for 53).
   SC-002: the 24-hour drop-frame table round-trips at 29.97 and 59.94 (`drop_frame_24h_table`).
+- 2026-12-11, US5 (T060): `dry_run_cut_lists.rs` (12 snapshots, text and JSON for chapters,
+  timecode, frames, EDL, YouTube and LosslessCut; no files created), `manifest_cuts.rs` (JSON and
+  CSV manifests with `chapters` and `cut_list` plan the same jobs, run them, exit 5/3),
+  `cutlist_us5.rs` (expanded clips plan as the lists do, SC-006), the bridge tests (imports plan
+  as the CLI does; EDL source chooser; manifest cut lists guarded; time fields resolve) and the
+  UI's vitest (`cutlist.test.ts`, `cutlist.svelte.test.ts`: 12 new, 67 in all) pass.
+
+### Manual check (T060), private Xvfb display :99, never the real display
+
+Debug build (`tauri build --debug --no-bundle`), isolated XDG and `RMEDIA_*` folders, the bundled
+FFmpeg. Sources: copies of the testkit's `Chapters5Mkv` (`talk.mkv`), `Tc25Ndf` (`a.mkv`, 25 fps,
+starting at 01:00:00:00) and `Gop50Mp4` (`b.mp4`). Input driven with XTest; the GTK chooser's
+path pasted from the clipboard (typed paths are mangled by its completion).
+
+| Step | Result |
+|---|---|
+| Sources › **Cut by chapters…** on `talk.mkv` | Five chapters listed, all ticked, with titles (`Intro = café`, `日本語 / slash: "q"`, `Émoji 🎬`, `a/b:c*?`, `Outro`) and times; untick 4 → **Add 4 clips** → "Imported 4 clips from the chapters of talk.mkv"; each row labelled `chapter N "title"` |
+| Queue › **Import cut list…**, kind Auto, `cuts.edl` (a cut, a 10-frame dissolve, an audio-only event) on `a.mkv` | "Imported 2 clips from cuts.edl (2 skipped)": event 001 at 00:00:01.000–00:00:02.000 (record timecode minus 01:00:00:00); event 002 at 00:00:05.200–00:00:06.000 with a `dissolve 10` badge |
+| Start field `01:00:01:12` | Kept as written; "00:00:01.480 · frame 37" under it |
+| End field `+25f` | Kept as written; "+00:01.000" under it; length 1.0 s |
+| ↓ on event 001 | Rows swap; labels and badge move with them |
+| Start field `00:00:02:30` on talk.mkv | Field in red: "frame 30 doesn't exist at 25 frames per second (00 to 24)"; the row keeps 2 s |
+| **Run 6 jobs** | "Finished · 6 succeeded": `talk_001_Intro = café.mkv` … `talk_004_Outro.mkv`, `a_001_a.mkv`, `a_002_a.mkv` (fast mode, keyframe-snapped) |
+
+Known limitation: once chapters become queue rows, `{index}` is the row's position, so chapter 5
+above is written as `talk_004_Outro` where the CLI writes `talk_005_Outro`. Names match whenever
+the selection is contiguous from chapter 1.

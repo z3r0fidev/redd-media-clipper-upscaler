@@ -1,0 +1,217 @@
+---
+source: crates/rmedia-cli/tests/dry_run_cut_lists.rs
+expression: json
+---
+{
+  "cut_lists": [
+    {
+      "clips": 3,
+      "file": "[DIR]/chapters.txt",
+      "frame_rate": "25/1",
+      "kind": "youtube",
+      "skipped": [],
+      "source": "[DIR]/talk.mp4",
+      "vfr": false
+    }
+  ],
+  "issues": [
+    {
+      "code": "INVALID_INPUT",
+      "file": "[DIR]/chapters.txt",
+      "line": 2,
+      "message": "the chapter is 00:00:05.000, shorter than YouTube's 10 s",
+      "severity": "warning"
+    }
+  ],
+  "jobs": [
+    {
+      "argv": [
+        "-hide_banner",
+        "-nostdin",
+        "-n",
+        "-loglevel",
+        "warning",
+        "-progress",
+        "pipe:1",
+        "-nostats",
+        "-stats_period",
+        "0.25",
+        "-protocol_whitelist",
+        "file,pipe",
+        "-i",
+        "file:[DIR]/talk.mp4",
+        "-t",
+        "20.000000",
+        "-map",
+        "0:0",
+        "-map",
+        "0:1",
+        "-map_metadata",
+        "0",
+        "-map_chapters",
+        "-1",
+        "-metadata",
+        "timecode=",
+        "-metadata:s:v",
+        "timecode=",
+        "-c",
+        "copy",
+        "-avoid_negative_ts",
+        "make_zero",
+        "-movflags",
+        "+faststart",
+        "-f",
+        "mp4",
+        "file:[DIR]/out/.talk_001_Intro.rmedia~[RUN]-1.part"
+      ],
+      "id": 1,
+      "mode": "fast",
+      "origin": {
+        "file": "[DIR]/chapters.txt",
+        "kind": "list_line",
+        "line": 1,
+        "list_kind": "youtube"
+      },
+      "output": "[DIR]/out/talk_001_Intro.mp4",
+      "requested": {
+        "end": 20.0,
+        "start": 0.0
+      },
+      "source": "[DIR]/talk.mp4",
+      "status": "planned",
+      "warnings": []
+    },
+    {
+      "argv": [
+        "-hide_banner",
+        "-nostdin",
+        "-n",
+        "-loglevel",
+        "warning",
+        "-progress",
+        "pipe:1",
+        "-nostats",
+        "-stats_period",
+        "0.25",
+        "-ss",
+        "20.000000",
+        "-protocol_whitelist",
+        "file,pipe",
+        "-i",
+        "file:[DIR]/talk.mp4",
+        "-t",
+        "5.000000",
+        "-map",
+        "0:0",
+        "-map",
+        "0:1",
+        "-map_metadata",
+        "0",
+        "-map_chapters",
+        "-1",
+        "-metadata",
+        "timecode=",
+        "-metadata:s:v",
+        "timecode=",
+        "-c",
+        "copy",
+        "-avoid_negative_ts",
+        "make_zero",
+        "-movflags",
+        "+faststart",
+        "-f",
+        "mp4",
+        "file:[DIR]/out/.talk_002_Setup – the rig.rmedia~[RUN]-2.part"
+      ],
+      "id": 2,
+      "mode": "fast",
+      "origin": {
+        "file": "[DIR]/chapters.txt",
+        "kind": "list_line",
+        "line": 2,
+        "list_kind": "youtube"
+      },
+      "output": "[DIR]/out/talk_002_Setup – the rig.mp4",
+      "predicted": {
+        "end": 25.0,
+        "start": 20.0
+      },
+      "requested": {
+        "end": 25.0,
+        "start": 20.0
+      },
+      "source": "[DIR]/talk.mp4",
+      "status": "planned",
+      "warnings": []
+    },
+    {
+      "argv": [
+        "-hide_banner",
+        "-nostdin",
+        "-n",
+        "-loglevel",
+        "warning",
+        "-progress",
+        "pipe:1",
+        "-nostats",
+        "-stats_period",
+        "0.25",
+        "-ss",
+        "25.000000",
+        "-protocol_whitelist",
+        "file,pipe",
+        "-i",
+        "file:[DIR]/talk.mp4",
+        "-map",
+        "0:0",
+        "-map",
+        "0:1",
+        "-map_metadata",
+        "0",
+        "-map_chapters",
+        "-1",
+        "-metadata",
+        "timecode=",
+        "-metadata:s:v",
+        "timecode=",
+        "-c",
+        "copy",
+        "-avoid_negative_ts",
+        "make_zero",
+        "-movflags",
+        "+faststart",
+        "-f",
+        "mp4",
+        "file:[DIR]/out/.talk_003_Q&A.rmedia~[RUN]-3.part"
+      ],
+      "id": 3,
+      "mode": "fast",
+      "origin": {
+        "file": "[DIR]/chapters.txt",
+        "kind": "list_line",
+        "line": 3,
+        "list_kind": "youtube"
+      },
+      "output": "[DIR]/out/talk_003_Q&A.mp4",
+      "predicted": {
+        "end": 60.0,
+        "start": 24.0
+      },
+      "requested": {
+        "end": 60.0,
+        "start": 25.0
+      },
+      "source": "[DIR]/talk.mp4",
+      "status": "planned",
+      "warnings": []
+    }
+  ],
+  "run_id": "[REDACTED]",
+  "schema": 1,
+  "summary": {
+    "errors": 0,
+    "planned": 3,
+    "skipped": 0
+  },
+  "type": "plan"
+}

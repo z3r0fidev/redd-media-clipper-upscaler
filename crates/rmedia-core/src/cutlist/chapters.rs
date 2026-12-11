@@ -60,8 +60,23 @@ impl ChapterSelect {
             .collect()
     }
 
-    fn is_all(&self) -> bool {
+    pub fn is_all(&self) -> bool {
         self.numbers.is_empty() && self.titles.is_empty()
+    }
+
+    /// The numbers as [`ChapterSelect::parse_numbers`] reads them (`2,4-6`); empty for none.
+    pub fn numbers_text(&self) -> String {
+        self.numbers
+            .iter()
+            .map(|r| {
+                if r.start() == r.end() {
+                    r.start().to_string()
+                } else {
+                    format!("{}-{}", r.start(), r.end())
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(",")
     }
 
     fn selects(&self, ch: &Chapter) -> bool {

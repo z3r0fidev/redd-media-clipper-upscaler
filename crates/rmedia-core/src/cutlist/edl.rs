@@ -466,6 +466,19 @@ pub fn select_events(
     }
 }
 
+/// The distinct source identities in event order (any case counted once), at most `max`: what
+/// the desktop offers to choose from.
+pub fn source_names(list: &CutList, max: usize) -> Vec<String> {
+    let mut seen = std::collections::HashSet::new();
+    list.entries
+        .iter()
+        .filter_map(|e| e.identity.as_deref())
+        .filter(|id| seen.insert(id.to_lowercase()))
+        .take(max)
+        .map(|id| display_safe(id).into_owned())
+        .collect()
+}
+
 /// The distinct source identities, quoted, in event order: at most ten, then how many more.
 pub fn list_identities(list: &CutList) -> String {
     let mut seen = std::collections::HashSet::new();

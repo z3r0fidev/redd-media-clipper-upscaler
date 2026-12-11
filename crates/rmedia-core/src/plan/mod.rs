@@ -96,6 +96,7 @@ pub async fn plan_with_targets(
         probes: HashMap::new(),
         presets,
         targets,
+        source_index: 0,
     };
     for s in &req.sources {
         if let Ok(c) = std::fs::canonicalize(&s.path) {
@@ -107,7 +108,8 @@ pub async fn plan_with_targets(
             *planner.list_users.entry(l.file.clone()).or_default() += 1;
         }
     }
-    for source in &req.sources {
+    for (i, source) in req.sources.iter().enumerate() {
+        planner.source_index = i;
         planner.plan_source(req, source).await;
     }
     // An EDL of one source that no input matched cuts nothing: refused, naming the source.

@@ -1,0 +1,219 @@
+---
+source: crates/rmedia-cli/tests/dry_run_cut_lists.rs
+expression: json
+---
+{
+  "cut_lists": [
+    {
+      "clips": 3,
+      "kind": "chapters",
+      "skipped": [
+        {
+          "code": "NOT_SELECTED",
+          "message": "not selected",
+          "origin": {
+            "kind": "chapter",
+            "number": 4,
+            "title": "a/b:c*?"
+          }
+        },
+        {
+          "code": "NOT_SELECTED",
+          "message": "not selected",
+          "origin": {
+            "kind": "chapter",
+            "number": 5,
+            "title": "Outro"
+          }
+        }
+      ],
+      "source": "[DIR]/ch.mkv",
+      "vfr": false
+    }
+  ],
+  "issues": [],
+  "jobs": [
+    {
+      "argv": [
+        "-hide_banner",
+        "-nostdin",
+        "-n",
+        "-loglevel",
+        "warning",
+        "-progress",
+        "pipe:1",
+        "-nostats",
+        "-stats_period",
+        "0.25",
+        "-protocol_whitelist",
+        "file,pipe",
+        "-i",
+        "file:[DIR]/ch.mkv",
+        "-t",
+        "2.000000",
+        "-map",
+        "0:0",
+        "-map",
+        "0:1",
+        "-map_metadata",
+        "0",
+        "-map_chapters",
+        "-1",
+        "-metadata",
+        "timecode=",
+        "-metadata:s:v",
+        "timecode=",
+        "-c",
+        "copy",
+        "-avoid_negative_ts",
+        "make_zero",
+        "-f",
+        "matroska",
+        "file:[DIR]/out/.ch_001_Intro = café.rmedia~[RUN]-1.part"
+      ],
+      "id": 1,
+      "mode": "fast",
+      "origin": {
+        "kind": "chapter",
+        "number": 1,
+        "title": "Intro = café"
+      },
+      "output": "[DIR]/out/ch_001_Intro = café.mkv",
+      "requested": {
+        "end": 2.0,
+        "start": 0.0
+      },
+      "source": "[DIR]/ch.mkv",
+      "status": "planned",
+      "warnings": []
+    },
+    {
+      "argv": [
+        "-hide_banner",
+        "-nostdin",
+        "-n",
+        "-loglevel",
+        "warning",
+        "-progress",
+        "pipe:1",
+        "-nostats",
+        "-stats_period",
+        "0.25",
+        "-ss",
+        "2.000000",
+        "-protocol_whitelist",
+        "file,pipe",
+        "-i",
+        "file:[DIR]/ch.mkv",
+        "-t",
+        "2.000000",
+        "-map",
+        "0:0",
+        "-map",
+        "0:1",
+        "-map_metadata",
+        "0",
+        "-map_chapters",
+        "-1",
+        "-metadata",
+        "timecode=",
+        "-metadata:s:v",
+        "timecode=",
+        "-c",
+        "copy",
+        "-avoid_negative_ts",
+        "make_zero",
+        "-f",
+        "matroska",
+        "file:[DIR]/out/.ch_002_日本語 _ slash_ _q_.rmedia~[RUN]-2.part"
+      ],
+      "id": 2,
+      "mode": "fast",
+      "origin": {
+        "kind": "chapter",
+        "number": 2,
+        "title": "日本語 / slash: \"q\""
+      },
+      "output": "[DIR]/out/ch_002_日本語 _ slash_ _q_.mkv",
+      "predicted": {
+        "end": 4.0,
+        "start": 2.0
+      },
+      "requested": {
+        "end": 4.0,
+        "start": 2.0
+      },
+      "source": "[DIR]/ch.mkv",
+      "status": "planned",
+      "warnings": []
+    },
+    {
+      "argv": [
+        "-hide_banner",
+        "-nostdin",
+        "-n",
+        "-loglevel",
+        "warning",
+        "-progress",
+        "pipe:1",
+        "-nostats",
+        "-stats_period",
+        "0.25",
+        "-ss",
+        "4.000000",
+        "-protocol_whitelist",
+        "file,pipe",
+        "-i",
+        "file:[DIR]/ch.mkv",
+        "-t",
+        "2.000000",
+        "-map",
+        "0:0",
+        "-map",
+        "0:1",
+        "-map_metadata",
+        "0",
+        "-map_chapters",
+        "-1",
+        "-metadata",
+        "timecode=",
+        "-metadata:s:v",
+        "timecode=",
+        "-c",
+        "copy",
+        "-avoid_negative_ts",
+        "make_zero",
+        "-f",
+        "matroska",
+        "file:[DIR]/out/.ch_003_Émoji 🎬.rmedia~[RUN]-3.part"
+      ],
+      "id": 3,
+      "mode": "fast",
+      "origin": {
+        "kind": "chapter",
+        "number": 3,
+        "title": "Émoji 🎬"
+      },
+      "output": "[DIR]/out/ch_003_Émoji 🎬.mkv",
+      "predicted": {
+        "end": 6.0,
+        "start": 4.0
+      },
+      "requested": {
+        "end": 6.0,
+        "start": 4.0
+      },
+      "source": "[DIR]/ch.mkv",
+      "status": "planned",
+      "warnings": []
+    }
+  ],
+  "run_id": "[REDACTED]",
+  "schema": 1,
+  "summary": {
+    "errors": 0,
+    "planned": 3,
+    "skipped": 0
+  },
+  "type": "plan"
+}

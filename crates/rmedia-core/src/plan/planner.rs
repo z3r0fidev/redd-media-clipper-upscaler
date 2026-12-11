@@ -27,6 +27,8 @@ pub(super) struct Planner<'a> {
     pub(super) probes: HashMap<PathBuf, Result<MediaInfo, String>>,
     pub(super) presets: PresetRegistry,
     pub(super) targets: crate::gif::target::GifTargetRegistry,
+    /// The index in `req.sources` of the source being planned.
+    pub(super) source_index: usize,
 }
 
 impl Planner<'_> {
@@ -577,6 +579,8 @@ impl Planner<'_> {
             disposition,
             requested,
             origin: origin.clone(),
+            source_index: self.source_index,
+            name: clip.name.clone(),
             written: at_refs.0,
             frames: at_refs.1,
             transition: at_refs.2,

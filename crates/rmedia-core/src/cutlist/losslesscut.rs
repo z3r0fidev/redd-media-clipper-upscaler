@@ -37,6 +37,7 @@ pub fn parse(path: &Path, text: &str, frames: bool) -> Result<CutList, Vec<Issue
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let (rows, mut issues) = records(path, text);
     let issue = |line: usize, msg: String| line_issue(path, line, msg);
+    let list_kind = if frames { CutListKind::LosslessCutFrames } else { CutListKind::LosslessCut };
     // Blank lines before the header don't hide it (senior review 006 US4 L3).
     let blank = |cells: &[String]| cells.len() == 1 && cells[0].trim().is_empty();
     let mut rows = rows.into_iter().skip_while(|(_, c)| blank(c)).peekable();
@@ -108,7 +109,8 @@ pub fn parse(path: &Path, text: &str, frames: bool) -> Result<CutList, Vec<Issue
             start,
             end: end.map_or(EntryEnd::EndOfMedia, EntryEnd::At),
             name,
-            origin: Origin::Line { file: path.to_path_buf(), line: n },
+            // Entries name their list kind (contracts/json-output.md › `list_line`).
+            origin: Origin::ListLine { file: path.to_path_buf(), line: n, list_kind },
             note: None,
             identity: None,
             speed: None,
@@ -311,7 +313,7 @@ mod tests {
                 (ms(300_000), EntryEnd::EndOfMedia),
             ]
         );
-        assert_eq!(l.entries[3].origin, Origin::Line { file: "/w/llc.csv".into(), line: 5 });
+        assert_eq!(l.entries[3].origin.to_string(), "/w/llc.csv:5");
     }
 
     /// Story 4 scenario 4: names exactly as LosslessCut wrote them.
@@ -325,7 +327,7 @@ mod tests {
             names,
             [Some("a, \"b\"".into()), Some(" spaced ".into()), Some("two\nlines".into()), None]
         );
-        assert_eq!(l.entries[3].origin, Origin::Line { file: "/w/llc.csv".into(), line: 6 });
+        assert_eq!(l.entries[3].origin.to_string(), "/w/llc.csv:6");
     }
 
     #[test]
@@ -342,7 +344,7 @@ mod tests {
     #[test]
     fn late_headers_old_mac_lines_and_trimmed_messages() {
         let l = p("\n\nStart,End,Name\n1,2,a\n");
-        assert_eq!(l.entries[0].origin, Origin::Line { file: "/w/llc.csv".into(), line: 4 });
+        assert_eq!(l.entries[0].origin.to_string(), "/w/llc.csv:4");
         let e = errs("Start,End,Name\r1,2,a\r3,4,b\r", false);
         assert_eq!(e.len(), 1, "{e:?}");
         assert!(e[0].1.contains("carriage return alone"), "{e:?}");

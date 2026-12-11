@@ -40,6 +40,17 @@ export function updateClip(q: Manifest, input: string, index: number, patch: Par
   }));
 }
 
+/** Moves clip `from` of `input` to position `to` (imported rows reorder like any other). */
+export function moveClip(q: Manifest, input: string, from: number, to: number): Manifest {
+  return mapVideo(q, input, (v) => {
+    if (from < 0 || from >= v.clips.length || to < 0 || to >= v.clips.length || from === to) return v;
+    const clips = [...v.clips];
+    const [c] = clips.splice(from, 1);
+    clips.splice(to, 0, c!);
+    return { ...v, clips };
+  });
+}
+
 export function removeClip(q: Manifest, input: string, index: number): Manifest {
   return mapVideo(q, input, (v) => ({ ...v, clips: v.clips.filter((_, i) => i !== index) }));
 }
@@ -77,11 +88,12 @@ export function merge(q: Manifest, incoming: Manifest): Manifest {
   let out = q;
   for (const v of incoming.videos) {
     out = addSource(out, v.input);
-    out = mapVideo(out, v.input, (cur) => ({
-      ...cur,
-      options: v.options ?? cur.options,
-      clips: [...cur.clips, ...v.clips],
-    }));
+    out = mapVideo(out, v.input, (cur) => {
+      const next: VideoEntry = { ...cur, options: v.options ?? cur.options, clips: [...cur.clips, ...v.clips] };
+      const tc = v.start_timecode ?? cur.start_timecode;
+      if (tc !== undefined) next.start_timecode = tc;
+      return next;
+    });
   }
   return out;
 }

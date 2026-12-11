@@ -55,6 +55,7 @@ pub async fn run(cli: &Cli, args: &UpscaleArgs) -> u8 {
         name: None,
         overrides: PartialOptions::default(),
         origin: Origin::Cli,
+        from: None,
     };
     let req = BatchRequest {
         defaults,

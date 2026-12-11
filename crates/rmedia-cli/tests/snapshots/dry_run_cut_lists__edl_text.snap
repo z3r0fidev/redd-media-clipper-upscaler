@@ -1,0 +1,14 @@
+---
+source: crates/rmedia-cli/tests/dry_run_cut_lists.rs
+expression: text
+---
+#1   would write: [DIR]/out/a_001_a.mkv
+     from [DIR]/a.mkv  00:00:01.000 → 00:00:02.000  [accurate]  [DIR]/cuts.edl:3 event 001
+     as written: 01:00:01:00 (frame 25) → 01:00:02:00 (frame 50)
+#2   would write: [DIR]/out/a_002_a.mkv
+     from [DIR]/a.mkv  00:00:05.200 → 00:00:06.000  [accurate]  [DIR]/cuts.edl:6 event 002  dissolve 10
+     as written: 01:00:05:05 (frame 130) → 01:00:06:00 (frame 150)
+plan: 2 clips from a.mkv (cuts.edl, FCM NON-DROP FRAME, start timecode 01:00:00:00)
+skipped: [DIR]/cuts.edl:5 event 002: EDL_TRANSITION_OUTGOING (the outgoing side of a dissolve or wipe has no length)
+skipped: [DIR]/cuts.edl:9 event 003: EDL_AUDIO_ONLY (audio only)
+2 clip(s) planned, 0 would be skipped. Nothing was written (dry run).

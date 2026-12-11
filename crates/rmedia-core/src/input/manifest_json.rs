@@ -6,9 +6,12 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::cutlist::CutListKind;
+use crate::cutlist::chapters::ChapterSelect;
 use crate::plan::{Issue, Severity};
 use crate::request::{
-    BatchRequest, ClipRequest, CutSource, Options, Origin, PartialOptions, SourceRequest, StartTimecode,
+    BatchRequest, ClipFrom, ClipRequest, CutSource, Options, Origin, PartialOptions, SourceRequest,
+    StartTimecode,
 };
 use crate::time::{EndRef, TimeRef, Ts};
 
@@ -33,6 +36,24 @@ struct RawVideo {
     /// Count timecode from this label, or `none` (feature 006).
     #[serde(default)]
     start_timecode: Option<String>,
+    /// One clip per chapter: `"all"` or `{numbers, titles}` (feature 006). Read as a value so a
+    /// wrong one is reported at its JSON path.
+    #[serde(default)]
+    chapters: Option<Value>,
+    /// One clip per entry of a cut-list file (feature 006).
+    #[serde(default)]
+    cut_list: Option<RawCutList>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawCutList {
+    path: PathBuf,
+    /// As `--list-kind`; `auto` when left out.
+    #[serde(default)]
+    kind: Option<String>,
+    #[serde(default)]
+    edl_source: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -47,24 +68,49 @@ struct RawClip {
     name: Option<String>,
     #[serde(default)]
     options: PartialOptions,
+    /// Where an imported clip came from (informational, feature 006).
+    #[serde(default)]
+    from: Option<ClipFrom>,
 }
 
-/// Reads and parses a manifest; `cli` supplies defaults below the manifest's own.
+/// Reads and parses a manifest; `cli` supplies defaults below the manifest's own. Any cut list
+/// it names is read.
 pub fn load(path: &Path, cli: &Options) -> Result<BatchRequest, Vec<Issue>> {
+    load_with(path, cli, &super::any_cut_list)
+}
+
+/// [`load`], reading only the cut lists `policy` allows.
+pub fn load_with(
+    path: &Path,
+    cli: &Options,
+    policy: super::CutListPolicy,
+) -> Result<BatchRequest, Vec<Issue>> {
     match super::read_capped(path)
         .and_then(|b| String::from_utf8(b).map_err(|_| "not valid UTF-8 text".into()))
     {
-        Ok(text) => parse(path, &text, cli),
+        Ok(text) => parse_with(path, &text, cli, policy),
         Err(e) => Err(vec![issue(path, "", format!("cannot read manifest: {e}"))]),
     }
 }
 
 /// Parses an in-memory manifest (the desktop app's queue). Relative paths resolve against `base`.
+/// The queue holds explicit clips only: a `cut_list` in it is refused unread.
 pub fn from_value(base: &Path, value: &Value, defaults: &Options) -> Result<BatchRequest, Vec<Issue>> {
-    parse(&base.join("queue.json"), &value.to_string(), defaults)
+    let refuse = |_: &Path| Err("a cut list can't be read from here; import it instead".to_owned());
+    parse_with(&base.join("queue.json"), &value.to_string(), defaults, &refuse)
 }
 
 pub fn parse(path: &Path, text: &str, cli: &Options) -> Result<BatchRequest, Vec<Issue>> {
+    parse_with(path, text, cli, &super::any_cut_list)
+}
+
+/// [`parse`], reading only the cut lists `policy` allows.
+pub fn parse_with(
+    path: &Path,
+    text: &str,
+    cli: &Options,
+    policy: super::CutListPolicy,
+) -> Result<BatchRequest, Vec<Issue>> {
     let text = text.trim_start_matches('\u{feff}');
     let raw: RawManifest = serde_json::from_str(text).map_err(|e| {
         vec![Issue {
@@ -96,6 +142,41 @@ pub fn parse(path: &Path, text: &str, cli: &Options) -> Result<BatchRequest, Vec
     for (vi, v) in raw.videos.into_iter().enumerate() {
         let vpath = format!("videos[{vi}]");
         let video_own = v.options.apply(&own);
+        let start_timecode = match v.start_timecode.as_deref().map(StartTimecode::parse) {
+            None => None,
+            Some(Ok(t)) => Some(t),
+            Some(Err(m)) => {
+                issues.push(issue(path, &format!("{vpath}.start_timecode"), m));
+                None
+            }
+        };
+        let source = |cuts| SourceRequest {
+            path: resolve(&base, &v.input),
+            cuts,
+            start_timecode: start_timecode.clone(),
+            overrides: resolve_dirs(&v.options, &base),
+            origin: Origin::JsonPath { file: path.to_path_buf(), path: format!("{vpath}.input") },
+        };
+        // A video's clips come from exactly one of `clips`, `chapters` or `cut_list` (feature 006).
+        let given = [v.clips.is_some(), v.chapters.is_some(), v.cut_list.is_some()];
+        if given.iter().filter(|g| **g).count() > 1 {
+            issues.push(issue(path, &vpath, "give only one of clips, chapters or cut_list".into()));
+            continue;
+        }
+        if let Some(c) = &v.chapters {
+            match chapter_select(c, &vpath) {
+                Ok(select) => sources.push(source(CutSource::Chapters { select })),
+                Err((at, m)) => issues.push(issue(path, &at, m)),
+            }
+            continue;
+        }
+        if let Some(l) = &v.cut_list {
+            match cut_list(path, &base, l, &vpath, policy) {
+                Ok(cuts) => sources.push(source(cuts)),
+                Err(mut e) => issues.append(&mut e),
+            }
+            continue;
+        }
         // A video without clips is one whole-video job when upscaling, GIF export or a fit is on.
         let on = v.options.apply(&defaults);
         let whole = v.clips.is_none() && (on.upscale.is_some() || on.gif.is_some() || on.fit.is_some());
@@ -110,7 +191,7 @@ pub fn parse(path: &Path, text: &str, cli: &Options) -> Result<BatchRequest, Vec
                 issues.push(issue(
                     path,
                     &vpath,
-                    "no clips for this video (list clips, or turn upscaling, GIF export or a fit on to process the whole video)"
+                    "no clips for this video (list clips, chapters or a cut_list, or turn upscaling, GIF export or a fit on to process the whole video)"
                         .into(),
                 ));
                 Vec::new()
@@ -125,6 +206,7 @@ pub fn parse(path: &Path, text: &str, cli: &Options) -> Result<BatchRequest, Vec
                 name: None,
                 overrides: PartialOptions::default(),
                 origin: Origin::JsonPath { file: path.to_path_buf(), path: vpath.clone() },
+                from: None,
             });
         }
         for (ci, c) in raw_clips.into_iter().enumerate() {
@@ -146,21 +228,7 @@ pub fn parse(path: &Path, text: &str, cli: &Options) -> Result<BatchRequest, Vec
                 Err(mut e) => issues.append(&mut e),
             }
         }
-        let start_timecode = match v.start_timecode.as_deref().map(StartTimecode::parse) {
-            None => None,
-            Some(Ok(t)) => Some(t),
-            Some(Err(m)) => {
-                issues.push(issue(path, &format!("{vpath}.start_timecode"), m));
-                None
-            }
-        };
-        sources.push(SourceRequest {
-            path: resolve(&base, &v.input),
-            cuts: CutSource::Clips(clips),
-            start_timecode,
-            overrides: resolve_dirs(&v.options, &base),
-            origin: Origin::JsonPath { file: path.to_path_buf(), path: format!("{vpath}.input") },
-        });
+        sources.push(source(CutSource::Clips(clips)));
     }
     issues.extend(container_issues.into_iter().map(|(jpath, ext)| {
         issue(path, &jpath, format!("upscaled outputs are always .mp4; container \"{ext}\" cannot be used"))
@@ -216,9 +284,85 @@ fn clip(file: &Path, jpath: &str, c: RawClip, base: &Path) -> Result<ClipRequest
             name: c.name.filter(|n| !n.trim().is_empty()),
             overrides: resolve_dirs(&c.options, base),
             origin: Origin::JsonPath { file: file.to_path_buf(), path: jpath.to_owned() },
+            from: c.from,
         }),
         _ => Err(issues),
     }
+}
+
+/// A video's `chapters`: `"all"`, or `{"numbers": "2,4-6", "titles": [..]}`. `Err` holds the
+/// JSON path of the wrong part and why.
+pub(super) fn chapter_select(v: &Value, vpath: &str) -> Result<ChapterSelect, (String, String)> {
+    let at = format!("{vpath}.chapters");
+    let shape =
+        || (at.clone(), r#"chapters must be "all" or {"numbers": "2,4-6", "titles": [...]}"#.to_owned());
+    let obj = match v {
+        Value::String(s) if s.trim().eq_ignore_ascii_case("all") => return Ok(ChapterSelect::all()),
+        Value::Object(o) => o,
+        _ => return Err(shape()),
+    };
+    if let Some(k) = obj.keys().find(|k| *k != "numbers" && *k != "titles") {
+        return Err((at.clone(), format!("unknown field `{k}` in chapters (expected numbers, titles)")));
+    }
+    let numbers = match obj.get("numbers") {
+        None => Vec::new(),
+        Some(Value::String(s)) => {
+            ChapterSelect::parse_numbers(s).map_err(|m| (format!("{at}.numbers"), m))?
+        }
+        Some(_) => return Err((format!("{at}.numbers"), "numbers must be a string like \"2,4-6\"".into())),
+    };
+    let titles = match obj.get("titles") {
+        None => Vec::new(),
+        Some(Value::Array(a)) => a
+            .iter()
+            .map(|t| match t.as_str().map(str::trim) {
+                Some(t) if !t.is_empty() => Ok(t.to_owned()),
+                _ => Err((format!("{at}.titles"), "titles must be non-empty strings".to_owned())),
+            })
+            .collect::<Result<_, _>>()?,
+        Some(_) => return Err((format!("{at}.titles"), "titles must be a list of strings".into())),
+    };
+    Ok(ChapterSelect { numbers, titles })
+}
+
+/// A video's `cut_list`: the file (relative to the manifest), read if `policy` allows it, and
+/// parsed whole now (FR-012). Its own errors carry its lines.
+fn cut_list(
+    file: &Path,
+    base: &Path,
+    l: &RawCutList,
+    vpath: &str,
+    policy: super::CutListPolicy,
+) -> Result<CutSource, Vec<Issue>> {
+    let at = |field: &str| format!("{vpath}.cut_list.{field}");
+    let kind = match l.kind.as_deref().map(str::trim) {
+        None => None,
+        Some(k) if k.eq_ignore_ascii_case("auto") => None,
+        Some(k) => match serde_json::from_value::<CutListKind>(Value::String(k.to_ascii_lowercase())) {
+            Ok(k) => Some(k),
+            Err(_) => {
+                return Err(vec![issue(
+                    file,
+                    &at("kind"),
+                    format!(
+                        "unknown cut-list kind \"{k}\" (expected auto, clips, youtube, edl, losslesscut or losslesscut-frames)"
+                    ),
+                )]);
+            }
+        },
+    };
+    let edl_source = l.edl_source.as_deref().map(str::trim).filter(|s| !s.is_empty());
+    let not_edl = "edl_source applies only to an EDL";
+    if edl_source.is_some() && kind.is_some_and(|k| k != CutListKind::Edl) {
+        return Err(vec![issue(file, &at("edl_source"), not_edl.into())]);
+    }
+    let list = resolve(base, &l.path);
+    policy(&list).map_err(|m| vec![issue(file, &at("path"), m)])?;
+    let cuts = crate::cutlist::load(&list, kind, edl_source)?;
+    if edl_source.is_some() && !matches!(&cuts, CutSource::List(c) if c.kind == CutListKind::Edl) {
+        return Err(vec![issue(file, &at("edl_source"), format!("{not_edl}; {} isn't one", list.display()))]);
+    }
+    Ok(cuts)
 }
 
 /// A position: seconds (number) or the time grammar (string: clock time, timecode or `Nf`). No
@@ -287,7 +431,12 @@ struct OutVideo<'a> {
     options: &'a PartialOptions,
     #[serde(skip_serializing_if = "Option::is_none")]
     start_timecode: Option<String>,
-    clips: Vec<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    chapters: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cut_list: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    clips: Option<Vec<Value>>,
 }
 
 fn is_empty(o: &&PartialOptions) -> bool {
@@ -304,36 +453,77 @@ pub fn write(req: &BatchRequest, defaults: &PartialOptions) -> String {
             input: &s.path,
             options: &s.overrides,
             start_timecode: s.start_timecode.as_ref().map(StartTimecode::written),
-            clips: s
-                .clips()
-                .iter()
-                .map(|c| {
-                    let mut m = serde_json::Map::new();
-                    m.insert("start".into(), time_ref_value(&c.start));
-                    match &c.end {
-                        EndRef::At(t) => {
-                            m.insert("end".into(), time_ref_value(t));
+            chapters: match &s.cuts {
+                CutSource::Chapters { select } => Some(chapters_value(select)),
+                _ => None,
+            },
+            cut_list: match &s.cuts {
+                CutSource::List(l) => Some(cut_list_value(l)),
+                _ => None,
+            },
+            clips: matches!(s.cuts, CutSource::Clips(_)).then(|| {
+                s.clips()
+                    .iter()
+                    .map(|c| {
+                        let mut m = serde_json::Map::new();
+                        m.insert("start".into(), time_ref_value(&c.start));
+                        match &c.end {
+                            EndRef::At(t) => {
+                                m.insert("end".into(), time_ref_value(t));
+                            }
+                            EndRef::Duration(d) => {
+                                m.insert("duration".into(), time_ref_value(d));
+                            }
+                            EndRef::EndOfMedia => {
+                                m.insert("end".into(), Value::String("end".into()));
+                            }
                         }
-                        EndRef::Duration(d) => {
-                            m.insert("duration".into(), time_ref_value(d));
+                        if let Some(n) = &c.name {
+                            m.insert("name".into(), Value::String(n.clone()));
                         }
-                        EndRef::EndOfMedia => {
-                            m.insert("end".into(), Value::String("end".into()));
+                        if c.overrides != PartialOptions::default() {
+                            m.insert(
+                                "options".into(),
+                                serde_json::to_value(&c.overrides).unwrap_or_default(),
+                            );
                         }
-                    }
-                    if let Some(n) = &c.name {
-                        m.insert("name".into(), Value::String(n.clone()));
-                    }
-                    if c.overrides != PartialOptions::default() {
-                        m.insert("options".into(), serde_json::to_value(&c.overrides).unwrap_or_default());
-                    }
-                    Value::Object(m)
-                })
-                .collect(),
+                        if let Some(f) = &c.from {
+                            m.insert("from".into(), serde_json::to_value(f).unwrap_or_default());
+                        }
+                        Value::Object(m)
+                    })
+                    .collect()
+            }),
         })
         .collect();
     let doc = OutManifest { version: 1, defaults, videos };
     serde_json::to_string_pretty(&doc).expect("manifest serializes") + "\n"
+}
+
+/// A video's `chapters` as the reader takes it.
+pub(super) fn chapters_value(select: &ChapterSelect) -> Value {
+    if select.is_all() {
+        return Value::String("all".into());
+    }
+    let mut m = serde_json::Map::new();
+    if !select.numbers.is_empty() {
+        m.insert("numbers".into(), Value::String(select.numbers_text()));
+    }
+    if !select.titles.is_empty() {
+        m.insert("titles".into(), serde_json::json!(select.titles));
+    }
+    Value::Object(m)
+}
+
+/// A video's `cut_list`: the file's absolute path, its kind as read, and the EDL source.
+fn cut_list_value(l: &crate::cutlist::CutList) -> Value {
+    let mut m = serde_json::Map::new();
+    m.insert("path".into(), Value::String(l.file.to_string_lossy().into_owned()));
+    m.insert("kind".into(), Value::String(l.kind.as_str().into()));
+    if let Some(s) = &l.edl_source {
+        m.insert("edl_source".into(), Value::String(s.clone()));
+    }
+    Value::Object(m)
 }
 
 pub(crate) fn time_value(t: Ts) -> Value {
@@ -670,5 +860,125 @@ mod tests {
         let paths: Vec<_> = e.iter().map(|i| i.origin.to_string()).collect();
         assert!(paths.iter().any(|p| p.ends_with("videos[0].start_timecode")), "{paths:?}");
         assert!(paths.iter().any(|p| p.ends_with("videos[0].clips[0].start")), "{paths:?}");
+    }
+
+    /// T054: a video's `chapters` (all, or numbers and titles) and `cut_list` (path relative to
+    /// the manifest, kind, EDL source), each instead of `clips`.
+    #[test]
+    fn chapters_and_cut_lists_instead_of_clips() {
+        use crate::cutlist::CutListKind;
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir(d.path().join("lists")).unwrap();
+        std::fs::write(
+            d.path().join("lists/cuts.edl"),
+            "TITLE: t\nFCM: NON-DROP FRAME\n001  clip_A V C 00:00:01:00 00:00:02:00 01:00:00:00 01:00:01:00\n",
+        )
+        .unwrap();
+        std::fs::write(d.path().join("lists/yt.txt"), "0:00 Intro\n0:30 Middle\n1:00 End\n").unwrap();
+        std::fs::write(d.path().join("lists/plain.txt"), "0:01 0:02 one\n").unwrap();
+        let text = r#"{"version":1,"videos":[
+            {"input":"talk.mkv","chapters":"all"},
+            {"input":"talk2.mkv","chapters":{"numbers":"2,4-6","titles":["Q&A"]}},
+            {"input":"a.mov","cut_list":{"path":"lists/cuts.edl","kind":"edl","edl_source":"clip_A"},
+             "start_timecode":"01:00:00:00","options":{"mode":"smart"}},
+            {"input":"b.mp4","cut_list":{"path":"lists/yt.txt","kind":"youtube"}},
+            {"input":"c.mp4","cut_list":{"path":"lists/plain.txt"}}]}"#;
+        let m = d.path().join("m.json");
+        let req = parse(&m, text, &Options::default()).unwrap();
+        let select = |i: usize| match &req.sources[i].cuts {
+            CutSource::Chapters { select } => select.clone(),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(select(0), crate::cutlist::chapters::ChapterSelect::all());
+        assert_eq!(select(1).numbers, vec![2..=2, 4..=6]);
+        assert_eq!(select(1).titles, ["Q&A"]);
+        let CutSource::List(edl) = &req.sources[2].cuts else { panic!("{:?}", req.sources[2].cuts) };
+        assert_eq!(edl.kind, CutListKind::Edl);
+        assert_eq!(edl.file, d.path().join("lists/cuts.edl"), "relative to the manifest");
+        assert_eq!(edl.edl_source.as_deref(), Some("clip_A"));
+        assert_eq!(req.sources[2].overrides.mode, Some(crate::request::Mode::Smart));
+        assert!(req.sources[2].start_timecode.is_some());
+        let CutSource::List(yt) = &req.sources[3].cuts else { panic!() };
+        assert_eq!(yt.kind, CutListKind::YouTube);
+        // `auto` (the default): a plain clip list stays explicit clips.
+        assert_eq!(req.sources[4].clips().len(), 1);
+
+        // The writer keeps the declarative forms; reading it back gives the same sources.
+        let out = write(&req, &PartialOptions::default());
+        let again = parse(&m, &out, &Options::default()).unwrap();
+        // Explicit clips from a clip list are written as clips: their origin becomes the manifest.
+        let times = |s: &SourceRequest| {
+            s.clips().iter().map(|c| (c.start.clone(), c.end.clone(), c.name.clone())).collect::<Vec<_>>()
+        };
+        for (a, b) in req.sources.iter().zip(&again.sources) {
+            assert_eq!((&a.path, &a.start_timecode, times(a)), (&b.path, &b.start_timecode, times(b)));
+            if !matches!(a.cuts, CutSource::Clips(_)) {
+                assert_eq!(a.cuts, b.cuts);
+            }
+        }
+        let v: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(v["videos"][0]["chapters"], "all");
+        assert_eq!(v["videos"][1]["chapters"]["numbers"], "2,4-6");
+        assert_eq!(v["videos"][2]["cut_list"]["kind"], "edl");
+        assert!(v["videos"][0].get("clips").is_none(), "{out}");
+    }
+
+    /// T054: `clips`, `chapters` and `cut_list` exclude each other; bad values have their JSON
+    /// path; errors inside the list file have the file's own line.
+    #[test]
+    fn cut_source_errors() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("bad.txt"), "0:00 Intro\n0:30 Middle\nnot a chapter\n").unwrap();
+        let text = r#"{"version":1,"videos":[
+            {"input":"a.mkv","chapters":"all","clips":[{"start":1,"end":2}]},
+            {"input":"b.mkv","chapters":"all","cut_list":{"path":"x.edl"}},
+            {"input":"c.mkv","chapters":"some"},
+            {"input":"d.mkv","chapters":{"numbers":"0"}},
+            {"input":"e.mkv","cut_list":{"path":"bad.txt","kind":"premiere"}},
+            {"input":"f.mkv","cut_list":{"path":"bad.txt","kind":"clips","edl_source":"A"}},
+            {"input":"g.mkv","cut_list":{"path":"bad.txt","kind":"youtube"}}]}"#;
+        let m = d.path().join("m.json");
+        let err = parse(&m, text, &Options::default()).unwrap_err();
+        let where_: Vec<String> = err.iter().map(|i| i.origin.to_string()).collect();
+        let has = |suffix: &str| where_.iter().any(|w| w.ends_with(suffix));
+        assert!(has("m.json:videos[0]"), "{where_:?}");
+        assert!(has("m.json:videos[1]"), "{where_:?}");
+        assert!(has("m.json:videos[2].chapters"), "{where_:?}");
+        assert!(has("m.json:videos[3].chapters.numbers"), "{where_:?}");
+        assert!(has("m.json:videos[4].cut_list.kind"), "{where_:?}");
+        assert!(has("m.json:videos[5].cut_list.edl_source"), "{where_:?}");
+        assert!(has("bad.txt:3"), "an error inside the list has its own line: {where_:?}");
+        let one = err.iter().find(|i| i.origin.to_string().ends_with("videos[0]")).unwrap();
+        assert!(one.message.contains("only one of clips, chapters or cut_list"), "{}", one.message);
+    }
+
+    /// T054: a clip's informational `from` (and its transition) reads and writes unchanged.
+    #[test]
+    fn clips_keep_their_from() {
+        let text = r#"{"version":1,"videos":[{"input":"a.mov","clips":[
+            {"start":"0:01","end":"0:02","name":"clip_B",
+             "from":{"kind":"edl_event","file":"/w/cuts.edl","line":6,"event":2,"reel":"TST","clip_name":"clip_B",
+                     "transition":{"kind":"dissolve","frames":10}}},
+            {"start":"0:03","end":"0:04","from":{"kind":"chapter","number":3,"title":"Setup"}},
+            {"start":"0:05","end":"0:06","from":{"kind":"list_line","file":"/w/yt.txt","line":4,"list_kind":"youtube"}},
+            {"start":"0:07","end":"0:08"}]}]}"#;
+        let req = parse(Path::new("/m/j.json"), text, &Options::default()).unwrap();
+        let c = req.sources[0].clips();
+        let from = c[0].from.as_ref().unwrap();
+        assert!(matches!(&from.origin, Origin::EdlEvent { event: 2, .. }), "{from:?}");
+        assert_eq!(from.transition, Some(crate::cutlist::EntryNote::Dissolve { frames: 10 }));
+        assert!(matches!(&c[1].from.as_ref().unwrap().origin, Origin::Chapter { number: 3, .. }));
+        assert_eq!(c[3].from, None);
+        // The clip's own origin is still where it sits in this manifest.
+        assert!(matches!(&c[0].origin, Origin::JsonPath { path, .. } if path == "videos[0].clips[0]"));
+        let again =
+            parse(Path::new("/m/j.json"), &write(&req, &PartialOptions::default()), &Options::default())
+                .unwrap();
+        let froms =
+            |r: &BatchRequest| r.sources[0].clips().iter().map(|c| c.from.clone()).collect::<Vec<_>>();
+        assert_eq!(froms(&req), froms(&again));
+
+        let bad = r#"{"version":1,"videos":[{"input":"a.mov","clips":[{"start":1,"end":2,"from":{"kind":"martian"}}]}]}"#;
+        assert!(parse(Path::new("/m/j.json"), bad, &Options::default()).is_err());
     }
 }

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { api, errorText } from "./lib/api";
+  import CutDialogs from "./lib/components/CutDialogs.svelte";
   import Player from "./lib/components/Player.svelte";
   import Queue from "./lib/components/Queue.svelte";
   import RunPanel from "./lib/components/RunPanel.svelte";
@@ -44,6 +45,7 @@
     </div>
   {/if}
   {#if app.showSettings}<Settings />{/if}
+  <CutDialogs />
 </div>
 
 <style>

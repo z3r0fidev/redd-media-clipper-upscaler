@@ -147,6 +147,7 @@ impl Planner<'_> {
                 name: e.name,
                 overrides: PartialOptions::default(),
                 origin: e.origin,
+                from: None,
             };
             let before = tb.before_start(&clip.start);
             clips.push((resolve_clip(&tb, &clip, None), clip, e.note, before));
@@ -242,6 +243,7 @@ impl Planner<'_> {
                 name: Some(c.name.clone()),
                 overrides: PartialOptions::default(),
                 origin: c.origin.clone(),
+                from: None,
             };
             let at = ClockClip {
                 start: c.start,

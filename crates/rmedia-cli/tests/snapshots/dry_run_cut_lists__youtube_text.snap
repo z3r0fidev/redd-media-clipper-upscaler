@@ -1,0 +1,14 @@
+---
+source: crates/rmedia-cli/tests/dry_run_cut_lists.rs
+expression: text
+---
+#1   would write: [DIR]/out/talk_001_Intro.mp4
+     from [DIR]/talk.mp4  00:00:00.000 → 00:00:20.000  [fast]  [DIR]/chapters.txt:1
+#2   would write: [DIR]/out/talk_002_Setup – the rig.mp4
+     from [DIR]/talk.mp4  00:00:20.000 → 00:00:25.000  [fast]  [DIR]/chapters.txt:2
+#3   would write: [DIR]/out/talk_003_Q&A.mp4
+     from [DIR]/talk.mp4  00:00:25.000 → 00:01:00.000  [fast]  [DIR]/chapters.txt:3
+     fast mode starts at the keyframe at 00:00:24.000 (00:00:01.000 early)
+plan: 3 clips from talk.mp4 (chapters.txt)
+warning: [DIR]/chapters.txt:2: the chapter is 00:00:05.000, shorter than YouTube's 10 s
+3 clip(s) planned, 0 would be skipped. Nothing was written (dry run).

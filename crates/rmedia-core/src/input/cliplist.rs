@@ -41,6 +41,7 @@ pub fn parse(path: &Path, text: &str) -> Result<Vec<ClipRequest>, Vec<Issue>> {
                 name,
                 overrides: PartialOptions::default(),
                 origin: Origin::Line { file: path.to_path_buf(), line: line_no },
+                from: None,
             }),
             Err(msg) => issues.push(issue(path, line_no, msg)),
         }

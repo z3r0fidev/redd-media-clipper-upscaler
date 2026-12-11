@@ -1,0 +1,155 @@
+---
+source: crates/rmedia-cli/tests/dry_run_cut_lists.rs
+expression: json
+---
+{
+  "cut_lists": [
+    {
+      "clips": 2,
+      "file": "[DIR]/segments.csv",
+      "frame_rate": "25/1",
+      "kind": "losslesscut",
+      "notes": [
+        "the CSV's tag columns (after Name) were ignored"
+      ],
+      "skipped": [],
+      "source": "[DIR]/talk.mp4",
+      "vfr": false
+    }
+  ],
+  "issues": [],
+  "jobs": [
+    {
+      "argv": [
+        "-hide_banner",
+        "-nostdin",
+        "-n",
+        "-loglevel",
+        "warning",
+        "-progress",
+        "pipe:1",
+        "-nostats",
+        "-stats_period",
+        "0.25",
+        "-ss",
+        "1.500000",
+        "-protocol_whitelist",
+        "file,pipe",
+        "-i",
+        "file:[DIR]/talk.mp4",
+        "-t",
+        "2.500000",
+        "-map",
+        "0:0",
+        "-map",
+        "0:1",
+        "-map_metadata",
+        "0",
+        "-map_chapters",
+        "-1",
+        "-metadata",
+        "timecode=",
+        "-metadata:s:v",
+        "timecode=",
+        "-c",
+        "copy",
+        "-avoid_negative_ts",
+        "make_zero",
+        "-movflags",
+        "+faststart",
+        "-f",
+        "mp4",
+        "file:[DIR]/out/.talk_001_Hello, world.rmedia~[RUN]-1.part"
+      ],
+      "id": 1,
+      "mode": "fast",
+      "origin": {
+        "file": "[DIR]/segments.csv",
+        "kind": "list_line",
+        "line": 2,
+        "list_kind": "losslesscut"
+      },
+      "output": "[DIR]/out/talk_001_Hello, world.mp4",
+      "predicted": {
+        "end": 4.0,
+        "start": 0.0
+      },
+      "requested": {
+        "end": 4.0,
+        "start": 1.5
+      },
+      "source": "[DIR]/talk.mp4",
+      "status": "planned",
+      "warnings": []
+    },
+    {
+      "argv": [
+        "-hide_banner",
+        "-nostdin",
+        "-n",
+        "-loglevel",
+        "warning",
+        "-progress",
+        "pipe:1",
+        "-nostats",
+        "-stats_period",
+        "0.25",
+        "-ss",
+        "10.000000",
+        "-protocol_whitelist",
+        "file,pipe",
+        "-i",
+        "file:[DIR]/talk.mp4",
+        "-map",
+        "0:0",
+        "-map",
+        "0:1",
+        "-map_metadata",
+        "0",
+        "-map_chapters",
+        "-1",
+        "-metadata",
+        "timecode=",
+        "-metadata:s:v",
+        "timecode=",
+        "-c",
+        "copy",
+        "-avoid_negative_ts",
+        "make_zero",
+        "-movflags",
+        "+faststart",
+        "-f",
+        "mp4",
+        "file:[DIR]/out/.talk_002_tail.rmedia~[RUN]-2.part"
+      ],
+      "id": 2,
+      "mode": "fast",
+      "origin": {
+        "file": "[DIR]/segments.csv",
+        "kind": "list_line",
+        "line": 3,
+        "list_kind": "losslesscut"
+      },
+      "output": "[DIR]/out/talk_002_tail.mp4",
+      "predicted": {
+        "end": 60.0,
+        "start": 10.0
+      },
+      "requested": {
+        "end": 60.0,
+        "start": 10.0
+      },
+      "source": "[DIR]/talk.mp4",
+      "status": "planned",
+      "warnings": []
+    }
+  ],
+  "run_id": "[REDACTED]",
+  "schema": 1,
+  "summary": {
+    "errors": 0,
+    "planned": 2,
+    "skipped": 0
+  },
+  "type": "plan"
+}

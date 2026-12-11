@@ -254,7 +254,7 @@ fn is_yes(v: &bool) -> bool {
 }
 
 /// Where a request came from, for error messages.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub enum Origin {
@@ -327,6 +327,21 @@ pub struct ClipRequest {
     pub name: Option<String>,
     pub overrides: PartialOptions,
     pub origin: Origin,
+    /// Where an imported clip first came from (a chapter, an EDL event, a list line) and its
+    /// transition: informational, kept when a manifest is read and written (contracts/manifest.md).
+    pub from: Option<ClipFrom>,
+}
+
+/// A manifest clip's `from` object: the [`Origin`] it was imported from, plus the EDL transition
+/// it is the incoming side of. rmedia doesn't cut by it; the desktop shows it on queue rows.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct ClipFrom {
+    #[serde(flatten)]
+    pub origin: Origin,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub transition: Option<crate::cutlist::EntryNote>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -818,6 +833,7 @@ mod tests {
                             name: None,
                             overrides: layer(c),
                             origin: Origin::Cli,
+                            from: None,
                         })
                         .collect(),
                 ),

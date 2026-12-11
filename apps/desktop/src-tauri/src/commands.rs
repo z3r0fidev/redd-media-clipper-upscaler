@@ -40,12 +40,14 @@ pub fn take_opened(state: State<'_, AppState>) -> Vec<String> {
     state.take_opened().iter().map(|p| p.to_string_lossy().into_owned()).collect()
 }
 
-/// Native file picker. `kind`: "video", "cliplist" or "manifest". Picked files become allowed.
+/// Native file picker. `kind`: "video", "cliplist", "cutlist" or "manifest". Picked files become
+/// allowed.
 #[tauri::command]
 pub async fn pick_files(app: AppHandle, state: State<'_, AppState>, kind: String) -> OpResult<Vec<String>> {
     let dialog = app.dialog().file();
     let dialog = match kind.as_str() {
         "cliplist" => dialog.add_filter("Clip list", &["txt"]),
+        "cutlist" => dialog.add_filter("Cut list", &["txt", "edl", "csv"]),
         "manifest" => dialog.add_filter("Manifest", &["json", "csv"]),
         _ => dialog.add_filter("Video", VIDEO_EXTENSIONS),
     };
@@ -126,8 +128,58 @@ pub fn load_cliplist(state: State<'_, AppState>, path: PathBuf, sources: Vec<Pat
 }
 
 #[tauri::command]
-pub fn load_manifest(state: State<'_, AppState>, path: PathBuf) -> OpResult<Value> {
-    state.load_manifest(&path)
+pub async fn load_manifest(state: State<'_, AppState>, path: PathBuf) -> OpResult<Value> {
+    state.load_manifest(&path).await
+}
+
+/// A time field's text (clock time, timecode or `Nf`) resolved against the selected source
+/// (feature 006).
+#[tauri::command]
+pub async fn resolve_time(
+    state: State<'_, AppState>,
+    text: String,
+    path: PathBuf,
+    end: bool,
+    start_timecode: Option<String>,
+) -> OpResult<rmedia_core::cutlist::expand::ResolvedField> {
+    state.resolve_time(&text, &path, end, start_timecode.as_deref()).await
+}
+
+#[tauri::command]
+pub async fn chapters(
+    state: State<'_, AppState>,
+    path: PathBuf,
+) -> OpResult<Vec<rmedia_core::cutlist::expand::ChapterRow>> {
+    state.chapters(&path).await
+}
+
+/// `kind`: `auto` (or absent), `clips`, `youtube`, `edl`, `losslesscut`, `losslesscut-frames`.
+#[tauri::command]
+pub async fn load_cut_list(
+    state: State<'_, AppState>,
+    path: PathBuf,
+    kind: Option<String>,
+    sources: Vec<PathBuf>,
+    edl_source: Option<String>,
+) -> OpResult<ops::CutImport> {
+    let kind = match kind.as_deref() {
+        None | Some("auto") => None,
+        Some(k) => Some(
+            serde_json::from_value::<rmedia_core::cutlist::CutListKind>(Value::String(k.to_owned()))
+                .map_err(|_| format!("unknown cut-list kind {k:?}"))?,
+        ),
+    };
+    state.load_cut_list(&path, kind, &sources, edl_source.as_deref()).await
+}
+
+#[tauri::command]
+pub async fn cut_by_chapters(
+    state: State<'_, AppState>,
+    sources: Vec<PathBuf>,
+    select: Option<String>,
+    titles: Option<Vec<String>>,
+) -> OpResult<ops::CutImport> {
+    state.cut_by_chapters(&sources, select.as_deref(), &titles.unwrap_or_default()).await
 }
 
 #[tauri::command]

@@ -48,14 +48,17 @@ impl AppState {
     }
 
     /// Opens a manifest; its videos become readable sources (the user chose the manifest), but
-    /// clips of them are written only to a folder the user picked, never next to them.
-    pub fn load_manifest(&self, path: &Path) -> OpResult<Value> {
+    /// clips of them are written only to a folder the user picked, never next to them. Videos
+    /// cut by `chapters` or a `cut_list` are expanded into explicit clips (research R10); a
+    /// `cut_list` is read only if the user opened it or its folder.
+    pub async fn load_manifest(&self, path: &Path) -> OpResult<Value> {
         if !lock(&self.allowed).is_list(path) {
             return Err("open the manifest with Open manifest…".into());
         }
+        let policy = |p: &Path| self.may_read_cut_list(p);
         let req = match ext(path).as_str() {
-            "json" => manifest_json::load(path, &Options::default()),
-            "csv" => manifest_csv::load(path, &Options::default()),
+            "json" => manifest_json::load_with(path, &Options::default(), &policy),
+            "csv" => manifest_csv::load_with(path, &Options::default(), &policy),
             _ => return Err("choose a .json or .csv manifest".into()),
         }
         .map_err(issues_text)?;
@@ -68,8 +71,37 @@ impl AppState {
                 a.allow_from_manifest(v);
             }
         }
+        let defaults = PartialOptions::diff(&req.defaults, &Options::default());
+        let declarative = |s: &&rmedia_core::request::SourceRequest| {
+            !matches!(s.cuts, rmedia_core::request::CutSource::Clips(_))
+        };
+        let req = if req.sources.iter().any(|s| declarative(&s)) {
+            // Expanding probes the source now: only a video file the app may read (picked, or
+            // a video the manifest names), never any other path a manifest gives.
+            {
+                let a = lock(&self.allowed);
+                if let Some(s) = req
+                    .sources
+                    .iter()
+                    .filter(declarative)
+                    .find(|s| !(is_video_name(&s.path) && a.is_allowed(&s.path)))
+                {
+                    return Err(format!(
+                        "{}: chapters and cut lists apply only to a video file",
+                        s.path.display()
+                    ));
+                }
+            }
+            let (tools, caps) = self.engine().await?;
+            rmedia_core::cutlist::expand::expand(&req, &tools, &caps, &CancellationToken::new())
+                .await
+                .map_err(issues_text)?
+                .request
+        } else {
+            req
+        };
         // Keep the manifest's own defaults (e.g. output folder) in the queue.
-        manifest_value(&req, &PartialOptions::diff(&req.defaults, &Options::default()))
+        manifest_value(&req, &defaults)
     }
 
     /// Writes the queue to a path chosen in the save dialog (.json keeps every option).

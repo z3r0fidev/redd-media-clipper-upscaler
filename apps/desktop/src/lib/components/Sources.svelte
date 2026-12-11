@@ -3,6 +3,7 @@
   import { api } from "../api";
   import { app, type SourceItem } from "../stores/app.svelte";
   import { addSource } from "../stores/queue";
+  import { openChapters } from "../stores/cutlist.svelte";
   import { openManifest, openPaths, pickFolder, pickVideos, removeSourceItem, scan } from "../stores/sources.svelte";
   import { baseName, fmt } from "../time";
 
@@ -68,9 +69,14 @@
     {/each}
   </ul>
 
-  {#if app.sources.length > 1}
-    <button class="ghost all" onclick={addAllToQueue}>Add all to queue</button>
-  {/if}
+  <div class="foot">
+    {#if app.selected}
+      <button class="ghost" onclick={() => openChapters(app.selected)} title="One clip per chapter of the selected video">Cut by chapters…</button>
+    {/if}
+    {#if app.sources.length > 1}
+      <button class="ghost" onclick={addAllToQueue}>Add all to queue</button>
+    {/if}
+  </div>
 </section>
 
 <style>
@@ -94,5 +100,6 @@
   .empty { flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: var(--space-5) var(--space-3); border: 1.5px dashed var(--border); color: var(--text-2); }
   .empty:hover { background: transparent; }
   .empty p { margin: 2px; }
-  .all { align-self: flex-start; }
+  .foot { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  .foot:empty { display: none; }
 </style>

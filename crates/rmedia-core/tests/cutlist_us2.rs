@@ -26,6 +26,7 @@ fn one(src: &Path, start: &str, end: EndRef, tc: Option<StartTimecode>, out: &Pa
                 name: None,
                 overrides: PartialOptions::default(),
                 origin: Origin::Cli,
+                from: None,
             }]),
             start_timecode: tc,
             overrides: PartialOptions::default(),
