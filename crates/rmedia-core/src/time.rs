@@ -2,6 +2,9 @@
 //!
 //! Accepted positions: `90`, `90.5`, `1:30`, `01:30.5`, `00:01:30.500`, `00:01:30,500`,
 //! `1h2m3.5s`, `500ms`. Durations are written with a leading `+`. `end` means end of media.
+//! Feature 006 adds SMPTE timecode (`01:00:10:12`, drop-frame `00:09:59;28`) and frame numbers
+//! (`1234f`) through `TimeRef`/`EndRef`; they resolve against a source
+//! (specs/006-cut-lists/contracts/time-grammar.md).
 
 use std::fmt;
 
@@ -33,22 +36,12 @@ impl Ts {
         self.0 as f64 / US_PER_SEC as f64
     }
 
-    /// Parses a position (no `+`, no `end`).
+    /// Parses a clock position (no `+`, no `end`). Timecode and frame numbers are refused here:
+    /// they need a source (use `TimeRef::parse`).
     pub fn parse(text: &str) -> Result<Ts, TimeError> {
-        let s = text.trim();
-        if s.is_empty() {
-            return Err(TimeError::new(text, "empty time"));
-        }
-        if s.starts_with('-') {
-            return Err(TimeError::new(text, "negative times are not allowed"));
-        }
-        let bad = || TimeError::new(text, "expected seconds, [HH:]MM:SS[.mmm] or 1h2m3s");
-        if s.contains(':') {
-            parse_clock(s).ok_or_else(bad)
-        } else if s.chars().any(|c| c.is_ascii_alphabetic()) {
-            parse_units(s).ok_or_else(bad)
-        } else {
-            parse_decimal(s, '.').map(Ts).ok_or_else(bad)
+        match TimeRef::parse(text)? {
+            TimeRef::Clock(t) => Ok(t),
+            _ => Err(TimeError::new(text, NEEDS_SOURCE)),
         }
     }
 
@@ -148,6 +141,197 @@ impl EndSpec {
     }
 }
 
+/// An SMPTE timecode as written: `HH:MM:SS:FF` (non-drop-frame) or `HH:MM:SS;FF` (drop-frame).
+/// Field ranges are checked when parsed; the frames field is checked against the source's rate
+/// when resolved (research R1). The text as written is kept for display but is not part of
+/// equality, so `1:0:0:0` equals `01:00:00:00`.
+#[derive(Debug, Clone)]
+pub struct Timecode {
+    pub hours: u8,
+    pub minutes: u8,
+    pub seconds: u8,
+    pub frames: u16,
+    pub drop: bool,
+    text: String,
+}
+
+impl Timecode {
+    /// The text as the user wrote it (trimmed).
+    pub fn written(&self) -> &str {
+        &self.text
+    }
+
+    /// Parses timecode, or `None` when the text isn't timecode-shaped (four all-digit fields
+    /// separated by `:` or `;`, or any `;`), so the caller falls back to the clock grammar.
+    fn parse(input: &str, s: &str) -> Option<Result<Timecode, TimeError>> {
+        if !s.bytes().all(|b| b.is_ascii_digit() || b == b':' || b == b';') {
+            return s.contains(';').then(|| Err(TimeError::new(input, SEMICOLON)));
+        }
+        let fields: Vec<&str> = s.split([':', ';']).collect();
+        let semis = s.bytes().filter(|&b| b == b';').count();
+        if fields.len() != 4 {
+            return (semis > 0).then(|| Err(TimeError::new(input, SEMICOLON)));
+        }
+        let drop = match semis {
+            0 => false,
+            1 if s.rfind(';') > s.rfind(':') => true,
+            _ => return Some(Err(TimeError::new(input, SEMICOLON))),
+        };
+        let field = |f: &str, max_len: usize| -> Result<u16, TimeError> {
+            if f.is_empty() || f.len() > max_len {
+                return Err(TimeError::new(input, "timecode fields are HH:MM:SS:FF, two digits each"));
+            }
+            f.parse().map_err(|_| TimeError::new(input, "timecode fields are HH:MM:SS:FF, two digits each"))
+        };
+        let parsed = (|| {
+            let h = field(fields[0], 2)?;
+            let m = field(fields[1], 2)?;
+            let sec = field(fields[2], 2)?;
+            let fr = field(fields[3], 3)?;
+            if h > 23 {
+                return Err(TimeError::new(input, "timecode hours are 00 to 23"));
+            }
+            if m > 59 || sec > 59 {
+                return Err(TimeError::new(input, "timecode minutes and seconds are 00 to 59"));
+            }
+            Ok(Timecode {
+                hours: h as u8,
+                minutes: m as u8,
+                seconds: sec as u8,
+                frames: fr,
+                drop,
+                text: s.to_owned(),
+            })
+        })();
+        Some(parsed)
+    }
+}
+
+impl PartialEq for Timecode {
+    fn eq(&self, o: &Self) -> bool {
+        (self.hours, self.minutes, self.seconds, self.frames, self.drop)
+            == (o.hours, o.minutes, o.seconds, o.frames, o.drop)
+    }
+}
+
+impl Eq for Timecode {}
+
+impl fmt::Display for Timecode {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let sep = if self.drop { ';' } else { ':' };
+        write!(f, "{:02}:{:02}:{:02}{sep}{:02}", self.hours, self.minutes, self.seconds, self.frames)
+    }
+}
+
+const SEMICOLON: &str = "`;` is allowed only before the frames of drop-frame timecode (HH:MM:SS;FF)";
+const FRAME_FORM: &str = "frame numbers are whole numbers followed by `f`, like 1234f";
+const NEEDS_SOURCE: &str = "timecode and frame numbers need a source";
+
+/// Largest frame number accepted (about 10 days at 120 fps); larger numbers are refused rather
+/// than wrapped.
+const MAX_FRAME: u64 = 99_999_999;
+
+/// A position as written (feature 006): a clock time, SMPTE timecode, or a 0-based frame number.
+/// Clock times resolve on their own; timecode and frames are resolved against one source.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TimeRef {
+    Clock(Ts),
+    Timecode(Timecode),
+    Frame(u64),
+}
+
+impl TimeRef {
+    /// Parses a position (no `+`, no `end`). Text valid before 006 gives `Clock` with the same
+    /// value (FR-005).
+    pub fn parse(text: &str) -> Result<TimeRef, TimeError> {
+        let s = text.trim();
+        if s.contains(['f', 'F']) {
+            return parse_frame(text, s).map(TimeRef::Frame);
+        }
+        if let Some(tc) = Timecode::parse(text, s) {
+            return tc.map(TimeRef::Timecode);
+        }
+        parse_clock_time(text).map(TimeRef::Clock)
+    }
+
+    /// The clock time, when this is one.
+    pub fn as_clock(&self) -> Option<Ts> {
+        match self {
+            TimeRef::Clock(t) => Some(*t),
+            _ => None,
+        }
+    }
+
+    /// The original text of a timecode or frame number, for the dry run and the manifest
+    /// writers; `None` for a clock time (written as seconds, as before).
+    pub fn written(&self) -> Option<String> {
+        match self {
+            TimeRef::Clock(_) => None,
+            TimeRef::Timecode(tc) => Some(tc.written().to_owned()),
+            TimeRef::Frame(n) => Some(format!("{n}f")),
+        }
+    }
+}
+
+impl From<Ts> for TimeRef {
+    fn from(t: Ts) -> Self {
+        TimeRef::Clock(t)
+    }
+}
+
+/// How a clip's end is specified (feature 006: `EndSpec` with timecode and frames).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EndRef {
+    At(TimeRef),
+    /// A length. Timecode or frames here count frames; the start timecode is not subtracted.
+    Duration(TimeRef),
+    EndOfMedia,
+}
+
+impl EndRef {
+    /// Parses `end`, `+<time>` (duration) or a position.
+    pub fn parse(text: &str) -> Result<EndRef, TimeError> {
+        let s = text.trim();
+        if s.eq_ignore_ascii_case("end") {
+            Ok(EndRef::EndOfMedia)
+        } else if let Some(rest) = s.strip_prefix('+') {
+            TimeRef::parse(rest).map(EndRef::Duration)
+        } else {
+            TimeRef::parse(s).map(EndRef::At)
+        }
+    }
+
+    /// The original text of a timecode or frame end (`+` for a duration), as `TimeRef::written`.
+    pub fn written(&self) -> Option<String> {
+        match self {
+            EndRef::At(t) => t.written(),
+            EndRef::Duration(t) => t.written().map(|w| format!("+{w}")),
+            EndRef::EndOfMedia => None,
+        }
+    }
+}
+
+impl From<EndSpec> for EndRef {
+    fn from(e: EndSpec) -> Self {
+        match e {
+            EndSpec::At(t) => EndRef::At(TimeRef::Clock(t)),
+            EndSpec::Duration(t) => EndRef::Duration(TimeRef::Clock(t)),
+            EndSpec::EndOfMedia => EndRef::EndOfMedia,
+        }
+    }
+}
+
+/// `1234f` → 1234. Any other text containing `f` is an error: no other time form uses the
+/// letter, so this message is the useful one.
+fn parse_frame(input: &str, s: &str) -> Result<u64, TimeError> {
+    let digits = s.strip_suffix('f').filter(|d| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit()));
+    let digits = digits.ok_or_else(|| TimeError::new(input, FRAME_FORM))?;
+    match digits.parse::<u64>() {
+        Ok(n) if n <= MAX_FRAME => Ok(n),
+        _ => Err(TimeError::new(input, "frame number is too large")),
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("invalid time \"{input}\": {reason}")]
 pub struct TimeError {
@@ -158,6 +342,25 @@ pub struct TimeError {
 impl TimeError {
     fn new(input: &str, reason: &'static str) -> Self {
         TimeError { input: input.to_owned(), reason }
+    }
+}
+
+/// The clock grammar valid before 006 (FR-002): seconds, clock times and units.
+fn parse_clock_time(text: &str) -> Result<Ts, TimeError> {
+    let s = text.trim();
+    if s.is_empty() {
+        return Err(TimeError::new(text, "empty time"));
+    }
+    if s.starts_with('-') {
+        return Err(TimeError::new(text, "negative times are not allowed"));
+    }
+    let bad = || TimeError::new(text, "expected seconds, [HH:]MM:SS[.mmm] or 1h2m3s");
+    if s.contains(':') {
+        parse_clock(s).ok_or_else(bad)
+    } else if s.chars().any(|c| c.is_ascii_alphabetic()) {
+        parse_units(s).ok_or_else(bad)
+    } else {
+        parse_decimal(s, '.').map(Ts).ok_or_else(bad)
     }
 }
 
@@ -348,6 +551,115 @@ mod tests {
         assert_eq!(t.ffmpeg(), "3723.456700");
         assert_eq!(Ts::ZERO.ffmpeg(), "0.000000");
         assert_eq!(us(59.9996).display(), "00:01:00.000");
+    }
+
+    fn tc(h: u8, m: u8, s: u8, f: u16, drop: bool) -> TimeRef {
+        let sep = if drop { ';' } else { ':' };
+        TimeRef::Timecode(Timecode {
+            hours: h,
+            minutes: m,
+            seconds: s,
+            frames: f,
+            drop,
+            text: format!("{h:02}:{m:02}:{s:02}{sep}{f:02}"),
+        })
+    }
+
+    /// FR-005: every form valid before 006 parses to the same clock value through `TimeRef`.
+    #[test]
+    fn time_ref_keeps_every_clock_form() {
+        let cases = [
+            "0",
+            "90",
+            "90.5",
+            "1:30",
+            "01:30,5",
+            "00:01:30.500",
+            "00:01:30,500",
+            "1:2:3",
+            "100:00:00",
+            "1h2m3.5s",
+            "500ms",
+            "1.5m",
+            "0.000001",
+        ];
+        for input in cases {
+            assert_eq!(TimeRef::parse(input), Ok(TimeRef::Clock(Ts::parse(input).unwrap())), "{input:?}");
+        }
+        // Clarification 2: a two-digit fraction after three fields is a fraction, not frames.
+        assert_eq!(TimeRef::parse("00:01:30.50"), Ok(TimeRef::Clock(us(90.5))));
+        assert_eq!(EndRef::parse("end"), Ok(EndRef::EndOfMedia));
+        assert_eq!(EndRef::parse("+15"), Ok(EndRef::Duration(TimeRef::Clock(us(15.0)))));
+        assert_eq!(EndRef::parse("2:00"), Ok(EndRef::At(TimeRef::Clock(us(120.0)))));
+        for spec in ["end", "+1:00", "90.5"] {
+            assert_eq!(EndRef::parse(spec), Ok(EndRef::from(EndSpec::parse(spec).unwrap())));
+        }
+    }
+
+    #[test]
+    fn parses_timecode_and_frames() {
+        assert_eq!(TimeRef::parse("01:00:10:12"), Ok(tc(1, 0, 10, 12, false)));
+        assert_eq!(TimeRef::parse(" 00:09:59;28 "), Ok(tc(0, 9, 59, 28, true)));
+        assert_eq!(TimeRef::parse("23:59:59:29"), Ok(tc(23, 59, 59, 29, false)));
+        assert_eq!(TimeRef::parse("1234f"), Ok(TimeRef::Frame(1234)));
+        assert_eq!(TimeRef::parse("0f"), Ok(TimeRef::Frame(0)));
+        assert_eq!(EndRef::parse("+150f"), Ok(EndRef::Duration(TimeRef::Frame(150))));
+        assert_eq!(EndRef::parse("+00:00:05:00"), Ok(EndRef::Duration(tc(0, 0, 5, 0, false))));
+        assert_eq!(EndRef::parse("00:00:20;00"), Ok(EndRef::At(tc(0, 0, 20, 0, true))));
+    }
+
+    #[test]
+    fn rejects_bad_timecode_and_frames_with_reasons() {
+        let cases: &[(&str, &str)] = &[
+            ("00:61:00:00", "minutes and seconds"),
+            ("00:00:60:00", "minutes and seconds"),
+            ("24:00:00:00", "hours"),
+            ("00;00:10:12", "`;`"),
+            ("00:00:10;12;3", "`;`"),
+            ("00:00;10:12", "`;`"),
+            ("10;12", "`;`"),
+            ("00:00:10;1.5", "`;`"),
+            ("000:00:10:12", "two digits"),
+            ("00:00:10:1234", "two digits"),
+            ("00::10:12", "two digits"),
+            ("12.5f", "whole numbers"),
+            ("-5f", "whole numbers"),
+            ("f12", "whole numbers"),
+            ("1h2f", "whole numbers"),
+            ("f", "whole numbers"),
+            ("12F", "whole numbers"),
+            ("999999999999999999999f", "too large"),
+        ];
+        for (input, reason) in cases {
+            let e = TimeRef::parse(input).expect_err(input);
+            assert!(e.reason.contains(reason), "{input:?}: {}", e.reason);
+            assert!(e.to_string().contains(input.trim()), "{input:?}: {e}");
+        }
+    }
+
+    #[test]
+    fn timecode_text_is_kept_but_not_compared() {
+        let a = TimeRef::parse("1:0:0:0").unwrap();
+        let b = TimeRef::parse("01:00:00:00").unwrap();
+        assert_eq!(a, b);
+        assert_eq!(a.written().as_deref(), Some("1:0:0:0"));
+        assert_eq!(b.written().as_deref(), Some("01:00:00:00"));
+        assert_eq!(TimeRef::parse("42f").unwrap().written().as_deref(), Some("42f"));
+        assert_eq!(TimeRef::parse("1:30").unwrap().written(), None);
+        assert_eq!(EndRef::parse("+150f").unwrap().written().as_deref(), Some("+150f"));
+        assert_eq!(EndRef::parse("end").unwrap().written(), None);
+        let TimeRef::Timecode(t) = TimeRef::parse("1:2:3;4").unwrap() else { panic!() };
+        assert_eq!(t.to_string(), "01:02:03;04");
+    }
+
+    /// The old parsers refuse the new forms with a reason, instead of a generic grammar error.
+    #[test]
+    fn clock_parsers_say_timecode_needs_a_source() {
+        for input in ["01:00:10:12", "00:09:59;28", "1234f"] {
+            assert_eq!(Ts::parse(input).unwrap_err().reason, NEEDS_SOURCE, "{input:?}");
+        }
+        assert_eq!(EndSpec::parse("+150f").unwrap_err().reason, NEEDS_SOURCE);
+        assert!(serde_json::from_str::<Ts>("\"00:00:01:00\"").is_err());
     }
 
     #[test]

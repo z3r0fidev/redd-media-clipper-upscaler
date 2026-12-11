@@ -86,7 +86,7 @@ user-visible change yet: every existing test passes, and T004's snapshots change
   Redact `run_id` and the temp names, which are random, and snapshot each document with insta
   **before** T005. The snapshots may change only by the `origin` key added in T010 (accept that
   one change in T010).
-- [ ] T005 Test first, then add `TimeRef`, `EndRef` and `Timecode` (the grammar only) to
+- [X] T005 Test first, then add `TimeRef`, `EndRef` and `Timecode` (the grammar only) to
   `core/time.rs` ([contracts/time-grammar.md](./contracts/time-grammar.md), research R1 and R3).
   - Tests, as a table in `time.rs`:
     - every existing `Ts::parse` and `EndSpec::parse` case parses to `TimeRef::Clock` or
