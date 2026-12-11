@@ -1,5 +1,6 @@
 ---
 source: crates/rmedia-core/tests/snapshots_ffargs.rs
+assertion_line: 93
 expression: "display_args(&clip_args(&spec, Path::new(\"OUT.part\")))"
 ---
 [
@@ -28,6 +29,10 @@ expression: "display_args(&clip_args(&spec, Path::new(\"OUT.part\")))"
   "0",
   "-map_chapters",
   "-1",
+  "-metadata",
+  "timecode=",
+  "-metadata:s:v",
+  "timecode=",
   "-fps_mode",
   "passthrough",
   "-c:v",

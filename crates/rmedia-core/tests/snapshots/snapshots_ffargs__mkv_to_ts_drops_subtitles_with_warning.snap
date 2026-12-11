@@ -1,5 +1,6 @@
 ---
 source: crates/rmedia-core/tests/snapshots_ffargs.rs
+assertion_line: 125
 expression: "args(&m, Mode::Accurate, Container::MpegTs, sel, (Some(2.0), None, None))"
 ---
 [
@@ -25,6 +26,10 @@ expression: "args(&m, Mode::Accurate, Container::MpegTs, sel, (Some(2.0), None, 
   "0",
   "-map_chapters",
   "-1",
+  "-metadata",
+  "timecode=",
+  "-metadata:s:v",
+  "timecode=",
   "-fps_mode",
   "passthrough",
   "-c:v",

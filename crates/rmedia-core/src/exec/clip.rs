@@ -93,11 +93,21 @@ async fn measure(spec: &ClipSpec, ctx: &mut JobCtx<'_>, smart: Option<SmartOutco
     let info = probe::probe(ctx.tools, ctx.temp, ctx.cancel)
         .await
         .map_err(|e| Error::VerifyFailed(e.to_string()))?;
-    if info.streams.len() != spec.streams.maps.len() {
+    // Only media streams are compared: a muxer can add data tracks (MP4 chapters, `tmcd`).
+    let media = info
+        .streams
+        .iter()
+        .filter(|s| {
+            matches!(
+                s.kind,
+                probe::StreamKind::Video | probe::StreamKind::Audio | probe::StreamKind::Subtitle
+            )
+        })
+        .count();
+    if media != spec.streams.maps.len() {
         return Err(Error::VerifyFailed(format!(
-            "expected {} streams, found {}",
-            spec.streams.maps.len(),
-            info.streams.len()
+            "expected {} streams, found {media}",
+            spec.streams.maps.len()
         )));
     }
     let produced = info

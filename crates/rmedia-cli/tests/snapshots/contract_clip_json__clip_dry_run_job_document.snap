@@ -1,5 +1,6 @@
 ---
 source: crates/rmedia-cli/tests/contract_clip_json.rs
+assertion_line: 81
 expression: docs
 ---
 [
@@ -34,6 +35,10 @@ expression: docs
           "0",
           "-map_chapters",
           "-1",
+          "-metadata",
+          "timecode=",
+          "-metadata:s:v",
+          "timecode=",
           "-c",
           "copy",
           "-avoid_negative_ts",

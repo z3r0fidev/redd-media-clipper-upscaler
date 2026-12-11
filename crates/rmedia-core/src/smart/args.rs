@@ -149,6 +149,7 @@ pub fn join_args(spec: &ClipSpec, plan: &SmartPlan, rest: Option<&Path>, output:
         push(&["-map", "2"]);
     }
     push(&["-map_metadata", "1", "-map_chapters", "-1", "-c", "copy"]);
+    push(&crate::plan::ffargs::NO_TIMECODE);
     if let Some(entry) = plan.sample_entry {
         push(&["-tag:v", entry]);
     }

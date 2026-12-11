@@ -1,5 +1,6 @@
 ---
 source: crates/rmedia-cli/tests/cutlist_unchanged.rs
+assertion_line: 194
 expression: doc
 ---
 {
@@ -33,6 +34,10 @@ expression: doc
         "0",
         "-map_chapters",
         "-1",
+        "-metadata",
+        "timecode=",
+        "-metadata:s:v",
+        "timecode=",
         "-fps_mode",
         "passthrough",
         "-c:v",
@@ -101,6 +106,10 @@ expression: doc
         "0",
         "-map_chapters",
         "-1",
+        "-metadata",
+        "timecode=",
+        "-metadata:s:v",
+        "timecode=",
         "-fps_mode",
         "passthrough",
         "-c:v",
@@ -370,6 +379,10 @@ expression: doc
         "0",
         "-map_chapters",
         "-1",
+        "-metadata",
+        "timecode=",
+        "-metadata:s:v",
+        "timecode=",
         "-fps_mode",
         "passthrough",
         "-vf",
@@ -461,6 +474,10 @@ expression: doc
           "0",
           "-map_chapters",
           "-1",
+          "-metadata",
+          "timecode=",
+          "-metadata:s:v",
+          "timecode=",
           "-fps_mode",
           "passthrough",
           "-vf",

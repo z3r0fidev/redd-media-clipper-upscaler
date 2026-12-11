@@ -1,5 +1,6 @@
 ---
 source: crates/rmedia-core/tests/snapshots_ffargs.rs
+assertion_line: 51
 expression: "args(&m, Mode::Fast, Container::Mp4, Default::default(),\n(None, Some(9.84), Some(10.16)))"
 ---
 [
@@ -29,6 +30,10 @@ expression: "args(&m, Mode::Fast, Container::Mp4, Default::default(),\n(None, So
   "0",
   "-map_chapters",
   "-1",
+  "-metadata",
+  "timecode=",
+  "-metadata:s:v",
+  "timecode=",
   "-c",
   "copy",
   "-avoid_negative_ts",

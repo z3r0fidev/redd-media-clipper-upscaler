@@ -1,5 +1,6 @@
 ---
 source: crates/rmedia-core/tests/snapshots_fit_args.rs
+assertion_line: 61
 expression: "display_args(&fit_args(&s, FitPass::Second { video_kbps: kbps },\nPath::new(\"OUT.part\")))"
 ---
 [
@@ -31,6 +32,10 @@ expression: "display_args(&fit_args(&s, FitPass::Second { video_kbps: kbps },\nP
   "0",
   "-map_chapters",
   "-1",
+  "-metadata",
+  "timecode=",
+  "-metadata:s:v",
+  "timecode=",
   "-fps_mode",
   "passthrough",
   "-vf",

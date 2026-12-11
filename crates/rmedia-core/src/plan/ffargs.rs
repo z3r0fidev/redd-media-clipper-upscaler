@@ -120,6 +120,12 @@ pub(crate) fn input_parts(spec: &ClipSpec) -> (Vec<OsString>, Vec<OsString>) {
     (a, out)
 }
 
+/// Drops the source's start timecode, global and on the video, from an output that starts later:
+/// copied, it would label the clip's first frame with the source's first-frame timecode, and
+/// the MP4 muxer would add a `tmcd` track for it (006 US2: a source with a timecode track
+/// failed every clip's stream-count check).
+pub(crate) const NO_TIMECODE: [&str; 4] = ["-metadata", "timecode=", "-metadata:s:v", "timecode="];
+
 pub fn clip_args(spec: &ClipSpec, output: &Path) -> Vec<OsString> {
     let mut a = common_args();
     a.extend(input_args(spec));
@@ -128,6 +134,7 @@ pub fn clip_args(spec: &ClipSpec, output: &Path) -> Vec<OsString> {
         push(&["-map", &format!("0:{}", m.index)]);
     }
     push(&["-map_metadata", "0", "-map_chapters", "-1"]);
+    push(&NO_TIMECODE);
 
     match (spec.mode, spec.encode) {
         (Mode::Accurate, Some(p)) => {
@@ -210,6 +217,7 @@ pub fn fit_args(spec: &ClipSpec, pass: FitPass, output: &Path) -> Vec<OsString> 
         }
     }
     push(&["-map_metadata", "0", "-map_chapters", "-1"]);
+    push(&NO_TIMECODE);
     let mut vf: Vec<String> =
         spec.trim.map(|t| format!("trim={},setpts=PTS-STARTPTS", t.params())).into_iter().collect();
     if fit.resample_fps {
@@ -389,12 +397,11 @@ fn encode_tail(spec: &UpscaleSpec, pass: Option<FitPass>, a: &mut Vec<OsString>,
         push(&["-map", &format!("0:{}", m.index)]);
     }
     // Unlike clips, a whole-video upscale keeps its chapters (FR-020).
-    push(&[
-        "-map_metadata",
-        "0",
-        "-map_chapters",
-        if cut.trim.is_none() && cut.input_seek.is_none() { "0" } else { "-1" },
-    ]);
+    let whole = cut.trim.is_none() && cut.input_seek.is_none();
+    push(&["-map_metadata", "0", "-map_chapters", if whole { "0" } else { "-1" }]);
+    if !whole {
+        push(&NO_TIMECODE);
+    }
     push(&["-fps_mode", "passthrough"]);
     let video: Vec<&str> = up.video_args.iter().map(String::as_str).collect();
     push(&video);
@@ -447,6 +454,7 @@ fn fit_upscale_tail(spec: &UpscaleSpec, fit: &FitPlan, pass: FitPass, a: &mut Ve
         }
     }
     push(&["-map_metadata", "0", "-map_chapters", "-1"]);
+    push(&NO_TIMECODE);
     push(&["-fps_mode", if fit.resample_fps { "cfr" } else { "passthrough" }]);
     fit_tail(fit, pass, audio, cut.trim, true, a, output);
 }

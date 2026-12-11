@@ -1,5 +1,6 @@
 ---
 source: crates/rmedia-cli/tests/cutlist_unchanged.rs
+assertion_line: 150
 expression: doc
 ---
 {
@@ -33,6 +34,10 @@ expression: doc
         "0",
         "-map_chapters",
         "-1",
+        "-metadata",
+        "timecode=",
+        "-metadata:s:v",
+        "timecode=",
         "-c",
         "copy",
         "-avoid_negative_ts",
