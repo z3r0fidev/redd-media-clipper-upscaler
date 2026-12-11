@@ -50,7 +50,7 @@ data-model.md, contracts/, quickstart.md
 
 ## Phase 1: Setup (Shared Infrastructure)
 
-- [ ] T001 Record the 0.5.0+ baseline in a new `specs/006-cut-lists/checklists/validation.md`:
+- [X] T001 Record the 0.5.0+ baseline in a new `specs/006-cut-lists/checklists/validation.md`:
   - workspace tests on the bundled engine, `RMEDIA_REQUIRE_FFMPEG=1`: 642 passed, 17 ignored
     (2026-12-10);
   - desktop tests: `apps/desktop/src-tauri` `cargo test` 35 passed; `apps/desktop` `npm test`
@@ -58,11 +58,10 @@ data-model.md, contracts/, quickstart.md
   - the MinGW Windows check, which is clean: `RUSTFLAGS="-D warnings" cargo check --workspace
     --all-targets --target x86_64-pc-windows-gnu --exclude rmedia-sr`;
   - 20 insta snapshots (list them).
-- [ ] T002 Set the version to `0.6.0-dev` everywhere it is recorded: root `Cargo.toml`
-  `workspace.package`, `apps/desktop/src-tauri/Cargo.toml`, `apps/desktop/package.json` and
-  `tauri.conf.json`. Create `docs/releases/0.6.0-dev.md` with a heading and an empty "Added"
-  list.
-- [ ] T003 Scaffold `core/cutlist/` and `core/plan/cutsource.rs`:
+- [X] T002 Create `docs/releases/0.6.0-dev.md` with a heading and an empty "Added" list. The
+  manifests keep 0.5.0 until T065, as in 001–005: a pre-release version such as `0.6.0-dev` in
+  `tauri.conf.json` breaks the Windows MSI bundle (WiX accepts only numeric versions).
+- [X] T003 Scaffold `core/cutlist/` and `core/plan/cutsource.rs`:
   - `cutlist/mod.rs` declares `timebase`, `chapters`, `youtube`, `edl` and `losslesscut`;
   - each file holds only a module doc comment;
   - register `pub mod cutlist;` in `core/lib.rs` and `mod cutsource;` in `core/plan/mod.rs`;
@@ -645,7 +644,8 @@ The `bridge.rs` test shows that the CLI and the desktop give the same clips (SC-
 
   Record the findings in `progress.md`, and fix every high and medium finding.
 - [ ] T065 Release prep for 0.6.0:
-  - set the version to 0.6.0 everywhere T002 changed it;
+  - set the version to 0.6.0 in root `Cargo.toml`, `apps/desktop/src-tauri/Cargo.toml`,
+    `apps/desktop/package.json` (and its lock) and `tauri.conf.json`;
   - finalise `docs/releases/0.6.0.md`;
   - write the owner runbook `docs/operations/cut-lists-owner-checks.md` for SC-007: Resolve and
     Premiere EDLs (NDF and DF) and a current LosslessCut CSV, compared frame by frame;

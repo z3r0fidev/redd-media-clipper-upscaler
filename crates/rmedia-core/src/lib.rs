@@ -1,5 +1,6 @@
 //! rmedia core: all media logic shared by the CLI and the desktop app.
 
+pub mod cutlist;
 mod data_files;
 pub mod discover;
 pub mod doctor;

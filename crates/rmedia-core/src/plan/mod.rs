@@ -32,6 +32,7 @@ use crate::upscale::{AnalysisState, HdrMode, Reframe, UpscaleOptions, UpscalePla
 use ffargs::ClipSpec;
 use streams::Container;
 
+mod cutsource;
 mod model;
 mod planner;
 
