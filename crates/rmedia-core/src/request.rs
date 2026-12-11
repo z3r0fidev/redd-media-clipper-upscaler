@@ -347,7 +347,7 @@ impl SourceRequest {
     pub fn clips(&self) -> &[ClipRequest] {
         match &self.cuts {
             CutSource::Clips(c) => c,
-            CutSource::Chapters { .. } => &[],
+            CutSource::Chapters { .. } | CutSource::List(_) => &[],
         }
     }
 }
@@ -360,6 +360,8 @@ pub enum CutSource {
     Clips(Vec<ClipRequest>),
     /// One clip per embedded chapter (`--chapters`, a manifest's `chapters`).
     Chapters { select: crate::cutlist::chapters::ChapterSelect },
+    /// A parsed, checked cut list (`--list FILE`, a manifest's `cut_list`), expanded per source.
+    List(crate::cutlist::CutList),
 }
 
 /// A start-timecode override for one source (research R2).
@@ -411,7 +413,7 @@ impl BatchRequest {
             let base = s.overrides.apply(&self.defaults);
             let own: Vec<Options> = match &s.cuts {
                 CutSource::Clips(c) => c.iter().map(|c| c.overrides.apply(&base)).collect(),
-                CutSource::Chapters { .. } => vec![base],
+                CutSource::Chapters { .. } | CutSource::List(_) => vec![base],
             };
             own.into_iter()
         })

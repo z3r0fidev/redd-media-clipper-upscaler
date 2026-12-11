@@ -3,9 +3,9 @@
 use std::path::{Path, PathBuf};
 
 use rmedia_core::cutlist::chapters::ChapterSelect;
+use rmedia_core::cutlist::{self, CutListKind};
 use rmedia_core::doctor;
 use rmedia_core::exec::{self, RunConfig};
-use rmedia_core::input::cliplist;
 use rmedia_core::plan::{self, Plan};
 use rmedia_core::request::{
     AudioSel, BatchRequest, ClipRequest, CutSource, MULTI_SOURCE_NAME_TEMPLATE, Options, Origin,
@@ -13,12 +13,23 @@ use rmedia_core::request::{
 };
 
 use crate::render::{self, Output};
-use crate::{Cli, ClipArgs, CommonArgs, exit};
+use crate::{Cli, ClipArgs, CommonArgs, ListKindArg, exit};
 
 pub async fn run(cli: &Cli, args: &ClipArgs) -> u8 {
     let out = Output::new(args.common.json, cli.quiet, cli.verbose);
     if args.list_fit_targets {
         return list_fit_targets(&out);
+    }
+
+    // clap drops `requires = "list"` when an argument conflicting with --list (-s/-e/-d) is
+    // given, so the rule is checked here too (contracts/cli.md: usage errors).
+    if args.list.is_none() && (args.list_kind.is_some() || args.edl_source.is_some()) {
+        eprintln!("error: --list-kind and --edl-source need --list");
+        return exit::USAGE;
+    }
+    if args.edl_source.is_some() && args.list_kind == Some(ListKindArg::Clips) {
+        eprintln!("error: --edl-source needs an EDL (--list-kind edl, or an .edl file)");
+        return exit::USAGE;
     }
 
     // Parse clips first: input errors never need the engine.
@@ -38,16 +49,30 @@ pub async fn run(cli: &Cli, args: &ClipArgs) -> u8 {
         }
         CutSource::Chapters { select: ChapterSelect { numbers, titles: args.chapters_title.clone() } }
     } else {
-        CutSource::Clips(match &args.list {
-            Some(list) => match cliplist::load(&absolute(list)) {
-                Ok(clips) => clips,
-                Err(issues) => return out.issues(&issues),
-            },
-            None => match single_clip(args) {
+        match &args.list {
+            Some(list) => {
+                let kind = match args.list_kind {
+                    None | Some(ListKindArg::Auto) => None,
+                    Some(ListKindArg::Clips) => Some(CutListKind::Clips),
+                    Some(ListKindArg::Edl) => Some(CutListKind::Edl),
+                };
+                let cuts = match cutlist::load(&absolute(list), kind, args.edl_source.as_deref()) {
+                    Ok(c) => c,
+                    Err(issues) => return out.issues(&issues),
+                };
+                if args.edl_source.is_some()
+                    && !matches!(&cuts, CutSource::List(l) if l.kind == CutListKind::Edl)
+                {
+                    eprintln!("error: --edl-source needs an EDL (--list-kind edl, or an .edl file)");
+                    return exit::USAGE;
+                }
+                cuts
+            }
+            None => CutSource::Clips(match single_clip(args) {
                 Ok(c) => vec![c],
                 Err(msg) => return out.input_error(&msg),
-            },
-        })
+            }),
+        }
     };
     if !args.upscale && args.up.any() {
         let given = args.up.given();

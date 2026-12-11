@@ -2,9 +2,10 @@
 //! `plan_clip` (research R10).
 
 use super::*;
-use crate::cutlist::CutListReport;
 use crate::cutlist::chapters::{self, ChapterSelect};
 use crate::cutlist::timebase::{ResolveError, TimeBase};
+use crate::cutlist::{CutEntry, CutList, CutListReport, EntryEnd, SkippedEntry, edl};
+use crate::error::SkipCode;
 use crate::request::{CutSource, Options, PartialOptions};
 use crate::time::{EndRef, TimeRef};
 
@@ -47,7 +48,129 @@ impl Planner<'_> {
                 }
             }
             CutSource::Chapters { select } => self.plan_chapters(source, media, base, select).await,
+            CutSource::List(list) => self.plan_list(source, media, base, list).await,
         }
+    }
+
+    /// One clip per kept event of an EDL (research R4). The events for this video are picked
+    /// first; a drop-frame EDL on a video without drop-frame, and an EDL whose every event falls
+    /// outside the video, are refused once for the source.
+    async fn plan_list(&mut self, source: &SourceRequest, media: &MediaInfo, base: &Options, list: &CutList) {
+        let inputs = self.list_users.get(&list.file).copied().unwrap_or(1);
+        let selection = match edl::select_events(list, &source.path, inputs, list.edl_source.as_deref()) {
+            Ok(s) => s,
+            Err(msg) => return self.error(&source.origin, IssueCode::InvalidInput, msg),
+        };
+        match &selection.unmatched_single {
+            Some(id) => {
+                self.edl_unmatched
+                    .entry(list.file.clone())
+                    .or_insert_with(|| (id.clone(), source.origin.clone()));
+            }
+            None => {
+                self.edl_matched.insert(list.file.clone());
+            }
+        }
+        let tb = TimeBase::from_probe(media, source.start_timecode.as_ref());
+        let is_drop = |e: &CutEntry| matches!(&e.start, TimeRef::Timecode(t) if t.drop);
+        if selection.kept.iter().any(is_drop) && !tb.drop_allowed {
+            let rate = tb.rate.map(|(n, d)| format!("{:.3} fps", f64::from(n) / f64::from(d)));
+            return self.error(
+                &source.origin,
+                IssueCode::InvalidInput,
+                format!(
+                    "{} is drop-frame (FCM: DROP FRAME), but {} is {}: drop-frame exists only at 29.97 and 59.94 fps",
+                    list.file.display(),
+                    source.path.display(),
+                    rate.as_deref().unwrap_or("of unknown rate")
+                ),
+            );
+        }
+        let mut skipped = list.skipped.clone();
+        skipped.extend(selection.skipped);
+        let mut notes = list.notes.clone();
+        // Frames beyond the video's rate are refused per event; frames that stay well under it
+        // suggest a timeline at another rate (23.976 conformed to 24p, research R4).
+        if let (Some(nominal), Some(top)) = (tb.nominal, selection.kept.iter().filter_map(max_frames).max())
+            && selection.kept.len() >= 5
+            && [24, 25, 30, 50, 60].contains(&(u32::from(top) + 1))
+            && u32::from(top) + 1 < nominal
+        {
+            notes.push(format!(
+                "the EDL's frames go up to {top}, as at {} fps; the video counts {nominal} frames a second",
+                top + 1
+            ));
+        }
+        let fps = tb.rate.map(|(n, d)| f64::from(n) / f64::from(d));
+        let mut clips = Vec::new();
+        for e in selection.kept {
+            let speed = e.speed.as_deref().and_then(|s| s.parse::<f64>().ok());
+            // 0.2% covers the NTSC rates written rounded (`030.0` at 29.97, senior review L1).
+            if let (Some(speed), Some(fps)) = (speed, fps)
+                && (speed - fps).abs() > (fps * 0.002).max(0.01)
+            {
+                skipped.push(SkippedEntry::new(e.origin.clone(), SkipCode::EdlSpeedChange));
+                continue;
+            }
+            let end = match e.end {
+                EntryEnd::At(r) => EndRef::At(r),
+                EntryEnd::Duration(r) => EndRef::Duration(r),
+                EntryEnd::NextStart | EntryEnd::EndOfMedia => EndRef::EndOfMedia,
+            };
+            let clip = ClipRequest {
+                start: e.start,
+                end,
+                name: e.name,
+                overrides: PartialOptions::default(),
+                origin: e.origin,
+            };
+            let before = tb.before_start(&clip.start);
+            clips.push((resolve_clip(&tb, &clip, None), clip, e.note, before));
+        }
+        // Every event before the start or after the end: most likely the wrong start timecode.
+        let duration = media.duration.unwrap_or(Ts::from_micros(i64::MAX));
+        let outside = |(r, _, _, before): &(Result<ClockClip, ResolveError>, ClipRequest, _, bool)| {
+            *before || r.as_ref().is_ok_and(|at| at.start >= duration)
+        };
+        if !clips.is_empty() && clips.iter().all(outside) {
+            let start = tb.start_written().unwrap_or_else(|| "00:00:00:00".into());
+            return self.error(
+                &source.origin,
+                IssueCode::InvalidInput,
+                format!(
+                    "every event of {} falls outside {} (start timecode {start}); if the editor gave the \
+                     video another start timecode, set it with --start-timecode",
+                    list.file.display(),
+                    source.path.display()
+                ),
+            );
+        }
+        let before = self.jobs.len();
+        for (i, (resolved, clip, note, _)) in clips.into_iter().enumerate() {
+            if self.cancel.is_cancelled() {
+                return;
+            }
+            match resolved {
+                Ok(mut at) => {
+                    at.transition = note;
+                    self.plan_clip(source, media, i + 1, &clip, at, base).await;
+                }
+                Err(e) => self.error(&clip.origin, IssueCode::InvalidInput, e.0),
+            }
+        }
+        self.cut_lists.push(CutListReport {
+            source: source.path.clone(),
+            kind: list.kind.as_str().into(),
+            file: Some(list.file.clone()),
+            title: list.title.clone(),
+            fcm: list.fcm,
+            start_timecode: tb.start_written(),
+            frame_rate: tb.rate.map(|(n, d)| format!("{n}/{d}")),
+            vfr: tb.vfr,
+            clips: self.jobs.len() - before,
+            skipped,
+            notes,
+        });
     }
 
     /// One clip per selected chapter (research R6). A video without chapters is a
@@ -96,7 +219,13 @@ impl Planner<'_> {
                 overrides: PartialOptions::default(),
                 origin: c.origin.clone(),
             };
-            let at = ClockClip { start: c.start, end: EndSpec::At(c.end), written: None, frames: None };
+            let at = ClockClip {
+                start: c.start,
+                end: EndSpec::At(c.end),
+                written: None,
+                frames: None,
+                transition: None,
+            };
             self.plan_clip(source, media, c.index, &clip, at, base).await;
         }
         self.cut_lists.push(CutListReport {
@@ -115,6 +244,19 @@ impl Planner<'_> {
     }
 }
 
+/// The highest frames field of an entry's timecodes.
+fn max_frames(e: &CutEntry) -> Option<u16> {
+    let f = |r: &TimeRef| match r {
+        TimeRef::Timecode(t) => Some(t.frames),
+        _ => None,
+    };
+    let end = match &e.end {
+        EntryEnd::At(r) => f(r),
+        _ => None,
+    };
+    f(&e.start).max(end)
+}
+
 /// A clip's start and end as clock times, the form `plan_clip` cuts with.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct ClockClip {
@@ -123,6 +265,8 @@ pub(super) struct ClockClip {
     /// The start and end as written, when either was timecode or a frame number.
     pub written: Option<WrittenTimes>,
     pub frames: Option<FrameNumbers>,
+    /// An EDL dissolve or wipe this clip is the incoming side of (feature 006).
+    pub transition: Option<crate::cutlist::EntryNote>,
 }
 
 /// The clip's times when both are clock times (or `end`); `None` when either needs the source.
@@ -133,7 +277,7 @@ pub(super) fn clock(clip: &ClipRequest) -> Option<ClockClip> {
         EndRef::Duration(t) => EndSpec::Duration(t.as_clock()?),
         EndRef::EndOfMedia => EndSpec::EndOfMedia,
     };
-    Some(ClockClip { start, end, written: None, frames: None })
+    Some(ClockClip { start, end, written: None, frames: None, transition: None })
 }
 
 /// Resolves a clip whose start or end is timecode or a frame number (research R1–R3).
@@ -164,6 +308,7 @@ pub(super) fn resolve_clip(
         end,
         written: refs.then(|| WrittenTimes { start: start.written.clone(), end: end_written }),
         frames: refs.then_some(FrameNumbers { start: start.frame, end: end_frame }),
+        transition: None,
     })
 }
 

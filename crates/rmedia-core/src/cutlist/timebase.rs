@@ -121,6 +121,14 @@ impl TimeBase {
         let us = i128::from(n) * i128::from(den) * 1_000_000 / i128::from(num);
         i64::try_from(us).map(Ts::from_micros).map_err(|_| ResolveError(format!("frame {n} is too far in")))
     }
+    /// Whether `r` is timecode before the video's start timecode (an EDL from another timeline:
+    /// research R4, senior review 006 US3 M3).
+    pub fn before_start(&self, r: &TimeRef) -> bool {
+        let (TimeRef::Timecode(tc), Ok(Some(start)), Some(nominal)) = (r, &self.start, self.nominal) else {
+            return false;
+        };
+        matches!((tc.to_frame(nominal), start.to_frame(nominal)), (Ok(n), Ok(s)) if n < s)
+    }
 
     /// The frame count a timecode names, as a position (`position`: the start timecode is
     /// subtracted) or as a length.

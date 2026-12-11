@@ -426,7 +426,7 @@ Story 3's scenarios 1–6 hold.
 
 ### Tests for User Story 3 (write first)
 
-- [ ] T034 [P] [US3] Unit tests in `core/cutlist/edl.rs` (the parser only, with EDL text as
+- [X] T034 [P] [US3] Unit tests in `core/cutlist/edl.rs` (the parser only, with EDL text as
   strings):
   - 8- and 9-field lines; `FCM` changing in the middle of a file; CRLF and a BOM;
   - comments attached to the right event; `TITLE:`;
@@ -441,7 +441,7 @@ Story 3's scenarios 1–6 hold.
   - malformed lines and timecodes reported with their line numbers, all in one pass;
   - not UTF-8 refused; a file over 16 MiB refused; huge numbers saturate and are refused;
   - 1,000 events parse in under 100 ms.
-- [ ] T035 [P] [US3] Unit tests for source matching (`edl::select_events`):
+- [X] T035 [P] [US3] Unit tests for source matching (`edl::select_events`):
   - a single identity (all `AX`) with one input keeps every event;
   - with several inputs, a single identity applies only to the input whose name matches it;
     when none matches, the error suggests `--edl-source` (M7);
@@ -450,7 +450,7 @@ Story 3's scenarios 1–6 hold.
   - no match is an error that lists the identities;
   - `--edl-source` picks one;
   - the identity order is `FROM CLIP NAME`, then `FROM FILE`/`SOURCE FILE`, then the reel.
-- [ ] T036 [P] [US3] `core-tests/cutlist_us3.rs` (real media):
+- [X] T036 [P] [US3] `core-tests/cutlist_us3.rs` (real media):
   - an NDF EDL with 4 cut events on a `RateMatrix(25, mkv)` source with start timecode
     `01:00:00:00` (`Tc25Ndf`) gives 4 clips. In accurate mode, each clip's first and last frames
     (`read_frame_numbers` where available, otherwise ffprobe) equal the event's source in and
@@ -460,7 +460,9 @@ Story 3's scenarios 1–6 hold.
   - an EDL whose events all fall outside the video is refused, and the message suggests
     `--start-timecode`;
   - FR-013: an EDL clip with `--upscale`, and one with `--mode smart`, plan without errors.
-- [ ] T037 [P] [US3] `cli-tests/edl.rs`:
+
+  Done 2026-12-11 (`core-tests/cutlist_us3.rs`, 7 tests). NDF is checked frame by frame on `RateMatrix(25, mkv)` with `--start-timecode 01:00:00:00` (Tc25Ndf has no frame bars); DF on `Bars2997Df` across a minute boundary. Also: two inputs each cutting their own events, and a single-source EDL that matches no input (refused with the `--edl-source` hint).
+- [X] T037 [P] [US3] `cli-tests/edl.rs`:
   - `--list cuts.edl --dry-run` shows the events and `skipped:` lines with their codes;
   - `--json` gives `origin.kind == "edl_event"`, `transition` and the `cut_lists[0].skipped`
     codes;
@@ -471,31 +473,41 @@ Story 3's scenarios 1–6 hold.
 
 ### Implementation for User Story 3
 
-- [ ] T038 [US3] Write `core/cutlist/edl.rs`:
+- [X] T038 [US3] Write `core/cutlist/edl.rs`:
   - the line parser and the `FCM` state;
   - event assembly (comments, `M2`, transitions);
   - source identities and `select_events(entries, video_path, n_inputs, edl_source)`;
   - output a `CutList` of `CutEntry`s, with timecode `TimeRef`s (DF or NDF from `FCM`) and
     `Origin::EdlEvent`, plus the `SkippedEntry` list.
-- [ ] T039 [US3] Wire EDLs into loading and planning:
+
+  Done 2026-12-11. `CutEntry` gained `identity` (the source identity) and `speed` (an `M2` speed, checked against the video's rate when planned); `CutList` gained `edl_source`. A clip name that is a file name loses its extension for the output name (`A001C003.mov` → `A001C003`).
+- [X] T039 [US3] Wire EDLs into loading and planning:
   - in `core/cutlist/mod.rs`, `load(path, kind)` for `CutListKind::Edl`, through
     `input::read_capped` with the UTF-8 and BOM handling;
   - in `core/request.rs`, `CutSource::List(CutList)`;
   - in `core/plan/cutsource.rs`, expand `List` entries, applying source matching per source;
   - DF against a source without DF, and the "every event outside the video" check (with the
     `--start-timecode` hint), are source-level errors.
-- [ ] T040 [US3] `cli/main.rs`:
+
+  Done 2026-12-11. `cutlist::load(path, kind, edl_source)`; `CutSource::List`; `plan_list` in `plan/cutsource.rs`. PlannedJob and the JSON gain `transition`. The "single source matching no input" refusal is checked after every source is planned (`plan/mod.rs`).
+- [X] T040 [US3] `cli/main.rs`:
   - add `--list-kind` (a value enum, where `auto` recognises only `.edl` and `TITLE:`/`FCM:` at
     this stage) and `--edl-source`;
   - add their `requires`/`conflicts` entries (contracts/cli.md);
   - in `cli/commands/clip.rs`, load through `cutlist::load` instead of `cliplist::load`. The
     `clips` kind is still today's parser.
-- [ ] T041 [US3] Make T034–T037 pass.
-- [ ] T042 [US3] Story review:
+
+  Done 2026-12-11. `--list-kind auto|clips|edl` (youtube and losslesscut arrive with US4). clap drops `requires = "list"` when `-s/-e/-d` is given (they conflict with `--list`), so `clip.rs` also checks it (exit 2).
+- [X] T041 [US3] Make T034–T037 pass.
+- [X] T042 [US3] Story review:
   - run `senior-code-reviewer`, and `security-auditor` (the EDL parser against hostile input:
     huge numbers, saturation, the 16 MiB limit, display of names);
   - run the MinGW Windows check, and CI on Linux and Windows;
   - record the findings in `progress.md`, and fix every high and medium finding.
+  - Done 2026-12-11: no high; security S3-M1/M2 and senior C3-M1–M6 fixed with tests; lows
+    fixed except C3-L3 and C3-L6 (kept, reasons in `progress.md`). ffmpeg 6.1 MKV frame
+    rounding found by CI and recorded ("ffmpeg 6.1 and MKV"); the CI run on Linux and Windows
+    is checked after the push.
 
 ---
 

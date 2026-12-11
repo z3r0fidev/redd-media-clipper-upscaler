@@ -60,3 +60,43 @@ CI run 48816433271 (bd75853, US1): every job passed except `ubuntu-24.04, distro
 where `offset_video_keeps_chapters_on_the_container_timeline` read a video start of 0. ffmpeg
 6.1 ignores `-itsoffset` on lavfi inputs, so the fixture had no offset; it now shifts the video
 with `setpts` (checked on 6.1 and the bundled engine). Test-only; no product change.
+
+## US3 story review (T042), 2026-12-11
+
+Scope: the EDL import (`cutlist/edl.rs`, `plan_list`, `--list-kind`, `--edl-source`).
+Reviewers: `security-auditor`, `senior-code-reviewer` (read-only). No high findings.
+
+| # | From | Severity | Finding | Outcome |
+|---|---|---|---|---|
+| S3-M1 | security | Medium | `&s[..s.len().min(24)]` in timecode messages split a multibyte character: a long non-ASCII token panicked | Fixed: messages take the first 24 characters (`excerpt`); test `non_ascii_tokens_are_errors_not_panics` |
+| S3-M2 | security | Medium | No event cap: a 16 MiB EDL holds ~300,000 events, each a job per input | Fixed: more than 50,000 events is refused (`MAX_EVENTS`) |
+| S3-L3 | security | Low | `list_identities` was quadratic and unbounded | Fixed: a set, at most ten names then "and N more" |
+| S3-L4 | security | Low | `is_invisible` missed U+061C, U+00AD, U+034F, U+180E, U+FFF9–FFFB and tag characters | Fixed |
+| S3-L5 | security | Low | A clip name `.`/`..` broke a `{name}`-only template | Fixed: becomes `clip` |
+| S3-L6 | security | Low | Warnings printed without `display_safe` | Fixed |
+| S3-L7 | security | Low | FCM matched by substring | Fixed: the known spellings only (with C3-M4) |
+| S3-L8 | security | Low | `detect_kind` read the whole file | Fixed with C3-M5 |
+| C3-M1 | senior | Medium | A source out before the source in aborted the whole EDL, even with the `M2` that explains a reverse | Fixed: with an `M2`, `EDL_SPEED_CHANGE`; without, an error for that line (all reported together, in line order) |
+| C3-M2 | senior | Medium | Fade from black (`BL` then `D`) with only `FROM CLIP NAME`, and tools writing FROM after each line, named the incoming clip wrongly and split the identity | Fixed: after a generator the FROM names the incoming clip; per-line FROM comments name their own line; test `transition_names_from_black_and_per_line` |
+| C3-M3 | senior | Medium | "Every event outside the video" matched an error message's text | Fixed: `TimeBase::before_start`; test `mixed_events_are_reported_one_by_one` |
+| C3-M4 | senior | Medium | No `FCM:` line and `;` timecode read as non-drop (up to 1.8 s off) | Fixed: until an FCM line, `;` means drop-frame; `;` under NON-DROP is a note |
+| C3-M5 | senior | Medium | `detect_kind` read the whole file, fell back to a clip list on an oversized `.edl`, and missed headerless EDLs | Fixed: the extension first, then the first 4 KiB; an event-shaped first line is an EDL |
+| C3-M6 | senior | Medium | "matches no input" when the matching input's events all failed | Fixed: a matched flag per EDL; test `a_matching_input_with_failing_events_is_not_called_unmatched` |
+| C3-L1 | senior | Low | `M2 030.0` on 29.97 counted as a speed change | Fixed: 0.2% tolerance |
+| C3-L2 | senior | Low | A malformed `M2` was an error | Fixed: a note; case-insensitive |
+| C3-L3 | senior | Low | Implied-rate note could fire on 5 events | Kept: a note only; it also requires a standard rate below the video's |
+| C3-L4 | senior | Low | Any 3–4 character "extension" was dropped (`Dr.Who` → `Dr`) | Fixed: known media extensions only, in names and matching |
+| C3-L5 | senior | Low | `C 000` (9 fields) refused | Fixed |
+| C3-L6 | senior | Low | `--edl-source` with several inputs lists `EDL_OTHER_SOURCE` per input | Kept: per R4, each input reports what it skipped |
+| C3-L7 | senior | Low | `--edl-source` with `--list-kind clips` exited 2 only after reading | Fixed: checked first |
+
+## ffmpeg 6.1 and MKV (CI run 48833591753), 2026-12-11
+
+The distro ffmpeg 6.1 job (the minimum supported engine) failed the SC-001 frame matrix on MKV
+sources only: below 50 fps the cut loses its last frame (`-ss 2.12 -t 2.16` on 25 fps MKV
+gives 53 frames; the bundled n7 engine gives 54, and `-t 2.161` gives 54 on 6.1); at 50 fps
+and above the window starts and ends one frame early. Both come from 6.1 rounding to MKV's
+millisecond timestamps; MP4 is exact on both engines. Exact frames stay a bundled-engine
+guarantee (like the other exact-timing checks, `bundled_engine()`); on other engines the tests
+allow one frame at either end on MKV (`frames_ok` in `tests/cutlist_frames.rs`). A fix on the
+cut side (padding `-t` on old engines) is roadmap work, not 006 scope.

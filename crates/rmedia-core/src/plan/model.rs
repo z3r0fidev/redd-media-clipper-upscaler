@@ -152,6 +152,10 @@ pub struct PlannedJob {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub frames: Option<FrameNumbers>,
+    /// The EDL dissolve or wipe this clip is the incoming side of (cut over its full range).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub transition: Option<crate::cutlist::EntryNote>,
     pub warnings: Vec<String>,
     /// The warnings that have a code, with it (empty for clip and upscale jobs).
     #[serde(skip_serializing_if = "Vec::is_empty")]

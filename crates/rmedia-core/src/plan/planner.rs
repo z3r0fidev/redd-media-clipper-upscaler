@@ -11,6 +11,13 @@ pub(super) struct Planner<'a> {
     pub(super) issues: Vec<Issue>,
     /// Reports of the sources cut by chapters or a cut list (feature 006).
     pub(super) cut_lists: Vec<crate::cutlist::CutListReport>,
+    /// How many sources each cut-list file is applied to.
+    pub(super) list_users: HashMap<PathBuf, usize>,
+    /// EDLs with one source identity that some input didn't match: the identity and an origin.
+    /// Refused after planning if no input matched (research R4, senior review M7).
+    pub(super) edl_unmatched: HashMap<PathBuf, (String, Origin)>,
+    /// EDLs some input matched (senior review 006 US3 M6).
+    pub(super) edl_matched: HashSet<PathBuf>,
     /// Outputs already assigned in this plan (normalized keys).
     pub(super) claimed: HashSet<std::ffi::OsString>,
     /// Canonical source paths (normalized keys); outputs may never equal one.
@@ -77,7 +84,7 @@ impl Planner<'_> {
         opts: &crate::request::Options,
     ) {
         let origin = &clip.origin;
-        let at_refs = (at.written.clone(), at.frames);
+        let at_refs = (at.written.clone(), at.frames, at.transition);
         let mut warnings = Vec::new();
 
         // --- upscaling (feature 002) ---------------------------------------------------------
@@ -570,6 +577,7 @@ impl Planner<'_> {
             origin: origin.clone(),
             written: at_refs.0,
             frames: at_refs.1,
+            transition: at_refs.2,
             warnings,
             notices,
             smart,

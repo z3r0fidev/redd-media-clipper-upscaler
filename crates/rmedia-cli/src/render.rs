@@ -6,7 +6,7 @@ use std::io::Write;
 use std::sync::{Arc, Mutex};
 
 use indicatif::{MultiProgress, ProgressBar, ProgressDrawTarget, ProgressStyle};
-use rmedia_core::cutlist::display_safe;
+use rmedia_core::cutlist::{EntryNote, display_safe};
 use rmedia_core::error::SkipCode;
 use rmedia_core::event::{Event, EventSink, JobId, JobMeasure, JobOutcome, RunSummary};
 use rmedia_core::pathser::lossy;
@@ -97,8 +97,13 @@ impl Output {
             };
             println!("#{:<3} {status}: {}", j.id, j.output.display());
             let how = j.mode().map_or_else(|| j.kind().to_owned(), |m| format!("{m:?}").to_lowercase());
+            let transition = match j.transition {
+                Some(EntryNote::Dissolve { frames }) => format!("  dissolve {frames}"),
+                Some(EntryNote::Wipe { frames }) => format!("  wipe {frames}"),
+                None => String::new(),
+            };
             println!(
-                "     from {}  {} → {}  [{how}]{}",
+                "     from {}  {} → {}  [{how}]{}{transition}",
                 j.source.display(),
                 j.requested.start,
                 j.requested.end,
@@ -172,7 +177,16 @@ impl Output {
         }
         for c in &plan.cut_lists {
             let s = if c.clips == 1 { "" } else { "s" };
-            let from = c.file.as_deref().map_or_else(|| c.kind.clone(), file_name);
+            let mut from = c.file.as_deref().map_or_else(|| c.kind.clone(), file_name);
+            if let Some(fcm) = c.fcm {
+                from.push_str(match fcm {
+                    rmedia_core::cutlist::Fcm::Drop => ", FCM DROP FRAME",
+                    rmedia_core::cutlist::Fcm::NonDrop => ", FCM NON-DROP FRAME",
+                });
+            }
+            if let Some(tc) = &c.start_timecode {
+                from.push_str(&format!(", start timecode {tc}"));
+            }
             println!("plan: {} clip{s} from {} ({from})", c.clips, file_name(&c.source));
             // Unselected chapters are listed only with --verbose (contracts: data-model.md › SkipCode).
             for k in c.skipped.iter().filter(|k| self.verbose > 0 || k.code != SkipCode::NotSelected) {
@@ -183,7 +197,7 @@ impl Output {
             }
         }
         for i in plan.issues.iter().filter(|i| i.severity == Severity::Warning) {
-            println!("warning: {}", i.message);
+            println!("warning: {}", display_safe(&i.message));
         }
         // "The MP4 would be smaller", once per run (US3 scenario 2).
         let hint = plan.jobs.iter().find_map(|j| match &j.spec {
@@ -503,6 +517,9 @@ fn job_doc(j: &PlannedJob) -> Value {
     }
     if let Some(f) = &j.frames {
         m.insert("frames".into(), json!(f));
+    }
+    if let Some(t) = &j.transition {
+        m.insert("transition".into(), json!(t));
     }
     if !j.notices.is_empty() {
         m.insert("notices".into(), json!(j.notices));

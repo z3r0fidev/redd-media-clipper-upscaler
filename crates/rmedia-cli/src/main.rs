@@ -109,6 +109,13 @@ pub struct ClipArgs {
     /// Clip list file: one clip per line, "START END|+DURATION [NAME]" (applied to every input).
     #[arg(short = 'l', long, value_name = "FILE", conflicts_with_all = ["start", "end", "duration"])]
     pub list: Option<PathBuf>,
+    /// What --list holds [default: auto: an .edl file, or one starting with TITLE: or FCM:, is
+    /// an EDL; anything else is a clip list].
+    #[arg(long, value_enum, value_name = "KIND", requires = "list")]
+    pub list_kind: Option<ListKindArg>,
+    /// The EDL source to cut: a clip, file or reel name in the EDL (needs an EDL --list).
+    #[arg(long, value_name = "NAME", requires = "list")]
+    pub edl_source: Option<String>,
     /// One clip per embedded chapter, named after its title ({index} is the chapter number).
     /// A video without chapters is skipped; if none has any, nothing is cut (exit 5).
     #[arg(long, conflicts_with_all = ["start", "end", "duration", "list"])]
@@ -242,6 +249,14 @@ impl UpscaleFlags {
         .filter_map(|(n, set)| set.then_some(n))
         .collect()
     }
+}
+
+/// `--list-kind` (contracts/cli.md).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum ListKindArg {
+    Auto,
+    Clips,
+    Edl,
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]

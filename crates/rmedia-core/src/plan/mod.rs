@@ -16,6 +16,7 @@ use crate::event::{JobId, Span};
 use crate::exec::commit::{scratch_path, temp_path};
 use crate::preset::{Preset, PresetRegistry, VideoCodec};
 use crate::probe::{self, MediaInfo};
+use crate::request::CutSource;
 use crate::request::{
     BatchRequest, ClipRequest, DEFAULT_NAME_TEMPLATE, GIF_CLIP_NAME_TEMPLATE, GIF_MULTI_CLIP_NAME_TEMPLATE,
     GIF_NAME_TEMPLATE, MULTI_SOURCE_NAME_TEMPLATE, Mode, OnExists, Origin, SourceRequest,
@@ -86,6 +87,9 @@ pub async fn plan_with_targets(
         jobs: Vec::new(),
         issues: Vec::new(),
         cut_lists: Vec::new(),
+        list_users: HashMap::new(),
+        edl_unmatched: HashMap::new(),
+        edl_matched: HashSet::new(),
         claimed: HashSet::new(),
         sources: HashSet::new(),
         probes: HashMap::new(),
@@ -97,8 +101,28 @@ pub async fn plan_with_targets(
             planner.sources.insert(path_key(&c));
         }
     }
+    for s in &req.sources {
+        if let CutSource::List(l) = &s.cuts {
+            *planner.list_users.entry(l.file.clone()).or_default() += 1;
+        }
+    }
     for source in &req.sources {
         planner.plan_source(req, source).await;
+    }
+    // An EDL of one source that no input matched cuts nothing: refused, naming the source.
+    let mut unmatched: Vec<_> = std::mem::take(&mut planner.edl_unmatched).into_iter().collect();
+    unmatched.sort_by(|a, b| a.0.cmp(&b.0));
+    for (file, (id, origin)) in unmatched {
+        if !planner.edl_matched.contains(&file) {
+            planner.error(
+                &origin,
+                IssueCode::InvalidInput,
+                format!(
+                    "{} is for {id:?}, which matches no input; name the source to cut with --edl-source",
+                    file.display()
+                ),
+            );
+        }
     }
     planner.check_free_space();
     // Videos without chapters are skipped with a warning, unless that left nothing at all to
