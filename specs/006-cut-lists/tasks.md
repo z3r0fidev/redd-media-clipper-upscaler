@@ -299,7 +299,7 @@ first and last frame of each output against the request. Story 2's scenarios 1â€
     around every minute boundary over 24 h (`nâˆ’d..n+d`) and refuses every skipped label;
   - NDF at 24, 25, 30, 50 and 60;
   - a frame count at or above the nominal rate is refused.
-- [ ] T022 [P] [US2] Rate and timecode fixtures in `kit/fixtures.rs`:
+- [X] T022 [P] [US2] Rate and timecode fixtures in `kit/fixtures.rs`:
   - `Tc2997Df`: 30000/1001 fps with `-timecode 01:00:00;00`, MP4, 75 s;
   - `Tc25Ndf`: 25 fps with `-timecode 01:00:00:00`, MKV, so the tag is the upper-case format
     tag;

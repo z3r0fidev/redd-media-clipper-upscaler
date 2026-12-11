@@ -75,3 +75,16 @@ async fn files_without_chapters_have_none() {
     assert!(m.chapters.is_empty());
     assert_eq!(m.timecode_tag, None);
 }
+
+/// T022: the timecode fixtures carry their start timecode where research R2 says (MP4: the
+/// `tmcd` track or the video stream; MKV: the upper-case format tag).
+#[tokio::test(flavor = "multi_thread")]
+async fn timecode_fixtures_carry_their_tags() {
+    require_engine!("libx264");
+    let df = probe_of(Fixture::Tc2997Df).await;
+    assert_eq!(df.timecode_tag.as_deref(), Some("01:00:00;00"));
+    assert_eq!(df.first_video().unwrap().frame_rate, Some((30000, 1001)));
+    let ndf = probe_of(Fixture::Tc25Ndf).await;
+    assert_eq!(ndf.timecode_tag.as_deref(), Some("01:00:00:00"));
+    assert_eq!(ndf.first_video().unwrap().frame_rate, Some((25, 1)));
+}

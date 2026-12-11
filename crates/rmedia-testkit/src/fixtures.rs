@@ -127,6 +127,14 @@ pub enum Fixture {
     /// chapters at [0, 3) and [3, 6) on the container timeline (the zero-point shift). (An MP4
     /// chapter track always starts at 0, so the first chapter can't start later.)
     ChaptersOffsetMp4,
+    /// 160x120 @ 30000/1001 fps, 75 s, MP4 with the drop-frame start timecode `01:00:00;00`.
+    Tc2997Df,
+    /// 160x120 @ 25 fps, 15 s, MKV with the start timecode `01:00:00:00` (an upper-case
+    /// `TIMECODE` format tag).
+    Tc25Ndf,
+    /// 320x240, 6 s, keyframes every 25 frames, sine AAC, at `Rate` in `Container`. Every frame
+    /// carries its number as 16 bars across the top 16 rows ([`crate::read_frame_numbers`]).
+    RateMatrix(Rate, Container),
 }
 
 impl Fixture {
@@ -186,6 +194,9 @@ impl Fixture {
             Fixture::ChaptersDupTitles => "chapters-dup.mkv",
             Fixture::ChapterZeroLen => "chapter-zero.mkv",
             Fixture::ChaptersOffsetMp4 => "chapters-offset.mp4",
+            Fixture::Tc2997Df => "tc2997df.mp4",
+            Fixture::Tc25Ndf => "tc25ndf.mkv",
+            Fixture::RateMatrix(r, c) => leak(format!("rate-{}.{}", r.id(), c.ext())),
         }
     }
 
@@ -235,6 +246,9 @@ impl Fixture {
             Fixture::ChaptersDupTitles => chapter_args("160x120", 6, false, None, "matroska"),
             Fixture::ChapterZeroLen => chapter_args("160x120", 6, false, None, "matroska"),
             Fixture::ChaptersOffsetMp4 => chapter_args("320x240", 6, true, Some("0.5"), "mp4"),
+            Fixture::Tc2997Df => timecode_args("30000/1001", 75, "01:00:00;00", "mp4"),
+            Fixture::Tc25Ndf => timecode_args("25", 15, "01:00:00:00", "matroska"),
+            Fixture::RateMatrix(r, c) => rate_matrix_args(r, c),
             Fixture::FitBusy => fit_args(30, Some(2)),
             Fixture::FitNoAudio => fit_args(30, None),
             Fixture::FitSurround => fit_args(10, Some(6)),
@@ -1118,6 +1132,127 @@ pub(super) fn chapter_args(
     }
     a.extend(["-f", format]);
     a
+}
+
+fn leak(s: String) -> &'static str {
+    Box::leak(s.into_boxed_str())
+}
+
+/// The frame rates of the SC-001 matrix (feature 006).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Rate {
+    R23976,
+    R24,
+    R25,
+    R2997,
+    R30,
+    R50,
+    R5994,
+    R60,
+}
+
+impl Rate {
+    pub const ALL: [Rate; 8] =
+        [Rate::R23976, Rate::R24, Rate::R25, Rate::R2997, Rate::R30, Rate::R50, Rate::R5994, Rate::R60];
+
+    /// The rate as a fraction (numerator, denominator).
+    pub fn fraction(self) -> (u32, u32) {
+        match self {
+            Rate::R23976 => (24000, 1001),
+            Rate::R24 => (24, 1),
+            Rate::R25 => (25, 1),
+            Rate::R2997 => (30000, 1001),
+            Rate::R30 => (30, 1),
+            Rate::R50 => (50, 1),
+            Rate::R5994 => (60000, 1001),
+            Rate::R60 => (60, 1),
+        }
+    }
+
+    fn id(self) -> String {
+        let (n, d) = self.fraction();
+        if d == 1 { n.to_string() } else { format!("{n}-{d}") }
+    }
+}
+
+/// The containers of the SC-001 matrix.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Container {
+    Mkv,
+    Mp4,
+}
+
+impl Container {
+    pub const ALL: [Container; 2] = [Container::Mkv, Container::Mp4];
+
+    fn ext(self) -> &'static str {
+        match self {
+            Container::Mkv => "mkv",
+            Container::Mp4 => "mp4",
+        }
+    }
+}
+
+/// The filter that draws each frame's number (`N`) as 16 bars, 20 px wide and 16 rows high,
+/// across the top of a 320-px-wide picture: bit `i` (least significant on the left) is luma 235
+/// when set, otherwise 16.
+pub const FRAME_BARS: &str = "format=yuv420p,geq=lum='if(lt(Y,16),if(mod(floor(N/pow(2,floor(X/20))),2),235,16),p(X,Y))':cb='p(X,Y)':cr='p(X,Y)'";
+
+fn rate_matrix_args(r: Rate, c: Container) -> Vec<&'static str> {
+    let (n, d) = r.fraction();
+    vec![
+        "-f",
+        "lavfi",
+        "-i",
+        leak(format!("testsrc2=size=320x240:rate={n}/{d}:duration=6")),
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=frequency=440:duration=6",
+        "-vf",
+        FRAME_BARS,
+        "-c:v",
+        "libx264",
+        "-preset",
+        "veryfast",
+        "-g",
+        "25",
+        "-keyint_min",
+        "25",
+        "-sc_threshold",
+        "0",
+        "-pix_fmt",
+        "yuv420p",
+        "-c:a",
+        "aac",
+        "-f",
+        match c {
+            Container::Mkv => "matroska",
+            Container::Mp4 => "mp4",
+        },
+    ]
+}
+
+/// A small video at `rate` with a start timecode, in `format`.
+fn timecode_args(rate: &str, secs: u32, timecode: &'static str, format: &'static str) -> Vec<&'static str> {
+    vec![
+        "-f",
+        "lavfi",
+        "-i",
+        leak(format!("testsrc2=size=160x120:rate={rate}:duration={secs}")),
+        "-c:v",
+        "libx264",
+        "-preset",
+        "veryfast",
+        "-g",
+        "30",
+        "-pix_fmt",
+        "yuv420p",
+        "-timecode",
+        timecode,
+        "-f",
+        format,
+    ]
 }
 
 /// ffmetadata for `ChaptersMp4`: a title and two chapters.

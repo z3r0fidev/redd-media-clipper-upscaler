@@ -116,6 +116,31 @@ pub fn fixture(kind: Fixture) -> PathBuf {
     target
 }
 
+/// The frame numbers drawn by [`FRAME_BARS`], one per decoded frame of `path`'s first video
+/// stream, in order. Each bar is averaged (the strip scaled to 16x1 with area filtering) and
+/// read against mid-grey, so the marker survives a re-encode.
+pub fn read_frame_numbers(path: &Path) -> Vec<u32> {
+    let out = Command::new(ffmpeg())
+        .args(["-hide_banner", "-loglevel", "error", "-nostdin", "-i"])
+        .arg(path)
+        .args([
+            "-map",
+            "0:v:0",
+            "-vf",
+            "crop=320:16:0:0,scale=16:1:flags=area,format=gray",
+            "-f",
+            "rawvideo",
+            "-",
+        ])
+        .output()
+        .expect("run ffmpeg to read frame numbers");
+    assert!(out.status.success(), "reading frame numbers failed: {}", String::from_utf8_lossy(&out.stderr));
+    out.stdout
+        .chunks_exact(16)
+        .map(|bars| bars.iter().enumerate().fold(0u32, |n, (i, &y)| if y > 125 { n | (1 << i) } else { n }))
+        .collect()
+}
+
 /// The two halves of [`res_change`]: (size, file).
 const RES_CHANGE_PARTS: [(&str, &str); 2] = [("1280x720", "a.ts"), ("960x540", "b.ts")];
 
@@ -218,6 +243,26 @@ mod tests {
             .expect("run ffmpeg");
         assert!(status.success());
         out
+    }
+
+    /// T022: every rate-matrix fixture's frame `k` reads `k`, and it has 6 s of frames.
+    #[test]
+    fn rate_matrix_frames_read_their_own_numbers() {
+        if !ffmpeg_available() {
+            return;
+        }
+        for rate in Rate::ALL {
+            for container in Container::ALL {
+                let path = fixture(Fixture::RateMatrix(rate, container));
+                let got = read_frame_numbers(&path);
+                let (n, d) = rate.fraction();
+                let want = (6 * n).div_ceil(d);
+                assert_eq!(got.len() as u32, want, "{rate:?} {container:?}");
+                let wrong: Vec<_> =
+                    got.iter().enumerate().filter(|(k, v)| **v != *k as u32).take(5).collect();
+                assert!(wrong.is_empty(), "{rate:?} {container:?}: (frame, read) {wrong:?}");
+            }
+        }
     }
 
     #[test]
