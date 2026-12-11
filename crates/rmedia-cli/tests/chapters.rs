@@ -171,3 +171,76 @@ fn twenty_chapters_plan_quickly() {
     eprintln!("SC-003: 20-chapter dry run took {took:?}");
     assert!(took.as_secs_f64() < 5.0, "{took:?}");
 }
+
+/// Review 006 M1/M4: JSON origins carry the safe title, and `cut_lists[]` has the contract's shape.
+#[test]
+fn json_titles_are_safe_and_cut_lists_list_unselected_chapters() {
+    require_ffmpeg!();
+    let d = tempfile::tempdir().unwrap();
+    let src = copy(Fixture::Chapters5Mkv, d.path(), "ch.mkv");
+    let o = run(
+        d.path(),
+        &[
+            src.to_str().unwrap(),
+            "--chapters-select",
+            "3",
+            "--chapters-title",
+            "OUTRO",
+            "--dry-run",
+            "--json",
+        ],
+    );
+    let raw = text(&o);
+    assert!(!raw.contains("\\u001b"), "no escape in the JSON: {raw}");
+    let v = json(&o);
+    assert_eq!(outputs(&v).len(), 2, "a union of number and title");
+    assert_eq!(v["jobs"][0]["origin"]["title"], "Émoji 🎬");
+    let c = &v["cut_lists"][0];
+    assert_eq!(
+        (c["kind"].as_str(), c["clips"].as_u64(), c["vfr"].as_bool()),
+        (Some("chapters"), Some(2), Some(false))
+    );
+    let codes: Vec<_> =
+        c["skipped"].as_array().unwrap().iter().map(|s| s["code"].as_str().unwrap()).collect();
+    assert_eq!(codes, ["NOT_SELECTED"; 3]);
+
+    // Unselected chapters are listed in the text only with --verbose.
+    let quiet = text(&run(d.path(), &[src.to_str().unwrap(), "--chapters-select", "3", "--dry-run"]));
+    assert!(!quiet.contains("NOT_SELECTED"), "{quiet}");
+    let o = rmedia(d.path())
+        .args(["-v", "clip", src.to_str().unwrap(), "--chapters-select", "3", "--dry-run"])
+        .output()
+        .unwrap();
+    assert!(text(&o).contains("skipped: chapter 1 \"Intro = café\": NOT_SELECTED"), "{}", text(&o));
+}
+
+/// A bad selection on one source and no chapters on another: exit 3, not 5.
+#[test]
+fn mixed_errors_are_invalid_input() {
+    require_ffmpeg!();
+    let d = tempfile::tempdir().unwrap();
+    let ch = copy(Fixture::Chapters5Mkv, d.path(), "ch.mkv");
+    let plain = copy(Fixture::Land6, d.path(), "plain.mp4");
+    let o = run(
+        d.path(),
+        &[ch.to_str().unwrap(), plain.to_str().unwrap(), "--chapters-select", "9", "--dry-run"],
+    );
+    assert_eq!(o.status.code(), Some(3), "{o:?}");
+}
+
+/// Review 006 M2: a video whose selected chapters are all empty is as good as none (exit 5).
+#[test]
+fn only_empty_chapters_is_exit_5() {
+    require_ffmpeg!();
+    let d = tempfile::tempdir().unwrap();
+    let src = copy(Fixture::ChapterZeroLen, d.path(), "z.mkv");
+    let o = run(d.path(), &[src.to_str().unwrap(), "--chapters-select", "2", "--dry-run"]);
+    assert_eq!(o.status.code(), Some(5), "{o:?}");
+}
+
+#[test]
+fn an_empty_title_is_a_usage_error() {
+    let d = tempfile::tempdir().unwrap();
+    let o = run(d.path(), &["a.mkv", "--chapters-title", " "]);
+    assert_eq!(o.status.code(), Some(2), "{o:?}");
+}

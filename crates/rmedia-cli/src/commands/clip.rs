@@ -32,6 +32,10 @@ pub async fn run(cli: &Cli, args: &ClipArgs) -> u8 {
                 return exit::USAGE;
             }
         };
+        if args.chapters_title.iter().any(|t| t.trim().is_empty()) {
+            eprintln!("error: --chapters-title needs a title");
+            return exit::USAGE;
+        }
         CutSource::Chapters { select: ChapterSelect { numbers, titles: args.chapters_title.clone() } }
     } else {
         CutSource::Clips(match &args.list {

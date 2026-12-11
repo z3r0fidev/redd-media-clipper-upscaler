@@ -159,28 +159,44 @@ pub struct CutListReport {
 /// (`ESC [ … final`) and every other control character are removed, so a title can't move the
 /// cursor or recolour the terminal.
 pub fn display_safe(text: &str) -> std::borrow::Cow<'_, str> {
-    if !text.chars().any(char::is_control) {
+    if !text.chars().any(|c| c.is_control() || is_invisible(c)) {
         return std::borrow::Cow::Borrowed(text);
     }
     let mut out = String::with_capacity(text.len());
     let mut chars = text.chars().peekable();
     while let Some(c) = chars.next() {
         if c == '\u{1b}' {
-            // A CSI sequence runs to its final byte (0x40–0x7E); other escapes are two chars.
-            if chars.next_if_eq(&'[').is_some() {
-                for c in chars.by_ref() {
-                    if ('\u{40}'..='\u{7e}').contains(&c) {
-                        break;
+            match chars.next() {
+                // A CSI sequence runs to its final byte (0x40–0x7E).
+                Some('[') => {
+                    for c in chars.by_ref() {
+                        if ('\u{40}'..='\u{7e}').contains(&c) {
+                            break;
+                        }
                     }
                 }
-            } else {
-                chars.next();
+                // OSC, DCS, APC, PM and SOS strings run to BEL or ST (ESC \\), payload and all.
+                Some(']' | 'P' | '_' | '^' | 'X') => {
+                    while let Some(c) = chars.next() {
+                        if c == '\u{7}' || (c == '\u{1b}' && chars.next_if_eq(&'\\').is_some()) {
+                            break;
+                        }
+                    }
+                }
+                // Other escapes are two characters.
+                _ => {}
             }
-        } else if !c.is_control() {
+        } else if !c.is_control() && !is_invisible(c) {
             out.push(c);
         }
     }
     std::borrow::Cow::Owned(out)
+}
+
+/// Format characters that can make text look like something else: bidi embeddings, overrides
+/// and isolates, zero-width characters, the BOM, and line/paragraph separators.
+pub fn is_invisible(c: char) -> bool {
+    matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}')
 }
 
 #[cfg(test)]
@@ -193,7 +209,10 @@ mod tests {
             ("Outro", "Outro"),
             ("Émoji \u{1b}[2J🎬", "Émoji 🎬"),
             ("\u{1b}[31;1mred\u{1b}[0m", "red"),
-            ("a\u{1b}]b", "ab"),
+            ("a\u{1b}]8;;http://x\u{7}link\u{1b}]8;;\u{1b}\\", "alink"),
+            ("a\u{1b}]unterminated", "a"),
+            ("Intro\u{202e}4pm.exe", "Intro4pm.exe"),
+            ("zero\u{200b}width\u{feff}", "zerowidth"),
             ("tab\there\r\nbell\u{7}", "tabherebell"),
             ("\u{1b}", ""),
             ("\u{1b}[", ""),

@@ -67,10 +67,11 @@ impl ChapterSelect {
     fn selects(&self, ch: &Chapter) -> bool {
         self.is_all()
             || self.numbers.iter().any(|r| r.contains(&ch.number))
-            || ch
-                .title
-                .as_deref()
-                .is_some_and(|t| self.titles.iter().any(|s| s.trim().eq_ignore_ascii_case(t.trim())))
+            || ch.title.as_deref().is_some_and(|t| {
+                // Any case, Unicode included, against the title as shown.
+                let t = display_safe(t).trim().to_lowercase();
+                self.titles.iter().any(|s| s.trim().to_lowercase() == t)
+            })
     }
 }
 
@@ -99,7 +100,9 @@ pub struct Expanded {
 pub fn expand(chapters: &[Chapter], zero: Ts, select: &ChapterSelect) -> Result<Expanded, String> {
     let mut out = Expanded::default();
     for ch in chapters {
-        let origin = Origin::Chapter { number: ch.number, title: ch.title.clone() };
+        // The title as shown: JSON and the terminal never get its control characters.
+        let title = ch.title.as_deref().map(|t| display_safe(t).into_owned());
+        let origin = Origin::Chapter { number: ch.number, title: title.clone() };
         if !select.selects(ch) {
             out.skipped.push(SkippedEntry::new(origin, SkipCode::NotSelected));
             continue;
@@ -109,8 +112,9 @@ pub fn expand(chapters: &[Chapter], zero: Ts, select: &ChapterSelect) -> Result<
             out.skipped.push(SkippedEntry::new(origin, SkipCode::EmptyChapter));
             continue;
         }
-        let name = match ch.title.as_deref().map(display_safe).filter(|t| !t.trim().is_empty()) {
-            Some(t) => t.trim().to_owned(),
+        // A blank title, or one of only dots (`.`, `..` are not names), gets a numbered name.
+        let name = match title.as_deref().map(str::trim).filter(|t| !t.trim_matches(['.', ' ']).is_empty()) {
+            Some(t) => t.to_owned(),
             None => format!("Chapter {:02}", ch.number),
         };
         out.clips.push(ChapterClip { start, end, name, index: ch.number as usize, origin });
@@ -263,5 +267,26 @@ mod tests {
         )
         .unwrap();
         assert_eq!(x.clips.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["Chapter 01", "Chapter 02"]);
+        let x = expand(
+            &chapters(&[(0.0, 1.0, Some("..")), (1.0, 2.0, Some(" . "))]),
+            Ts::ZERO,
+            &ChapterSelect::all(),
+        )
+        .unwrap();
+        assert_eq!(x.clips.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["Chapter 01", "Chapter 02"]);
+    }
+
+    /// The origin carries the title as shown (review 006 M1: JSON gets no escapes either).
+    #[test]
+    fn origins_carry_the_safe_title() {
+        let x = expand(&five(), Ts::ZERO, &ChapterSelect::all()).unwrap();
+        assert_eq!(x.clips[3].origin, Origin::Chapter { number: 4, title: Some("Result !".into()) });
+    }
+
+    #[test]
+    fn titles_match_in_any_case_unicode_included() {
+        let ch = chapters(&[(0.0, 1.0, Some("Épilogue")), (1.0, 2.0, Some("x"))]);
+        let sel = ChapterSelect { numbers: vec![], titles: vec!["épilogue".into()] };
+        assert_eq!(expand(&ch, Ts::ZERO, &sel).unwrap().clips.len(), 1);
     }
 }

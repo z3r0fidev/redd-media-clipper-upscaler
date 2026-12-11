@@ -134,6 +134,7 @@ pub fn sanitize_component(s: &str) -> String {
             c if c.is_control() => '_',
             c => c,
         })
+        .filter(|&c| !crate::cutlist::is_invisible(c))
         .collect();
     while out.ends_with(['.', ' ']) {
         out.pop();
@@ -237,6 +238,12 @@ mod tests {
         let wide = "日".repeat(120); // 360 bytes
         let p = render("{name}.{ext}", &vars(Some(&wide))).unwrap();
         assert!(p.to_string_lossy().len() <= 240);
+    }
+
+    #[test]
+    fn sanitizes_components_drops_bidi_and_zero_width() {
+        assert_eq!(sanitize_component("Intro\u{202e}4pm.exe"), "Intro4pm.exe");
+        assert_eq!(sanitize_component("a\u{200b}b\u{2066}c"), "abc");
     }
 
     #[test]

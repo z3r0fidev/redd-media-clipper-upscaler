@@ -45,6 +45,12 @@ One entry per cut-list source in the plan (chapters or file), in source order:
 only. Skip codes: data-model.md. Absent when the plan has no cut-list source (plans of 0.5.0
 inputs are unchanged apart from `origin`).
 
+`clips` counts the jobs planned from the source (including ones `on_exists: skip` will skip);
+`skipped` lists entries that give no job by design (the skip codes). A selected entry that fails
+planning (for example, past the end of the video) is in neither: it is an `issues[]` error. A
+source whose selected chapters are all empty also gets a `NO_CHAPTERS` warning (exit 5 when
+nothing at all was planned).
+
 ## Errors
 
 Parse errors are `issues[]` entries with `code: "INVALID_INPUT"` and the file and line, as today.

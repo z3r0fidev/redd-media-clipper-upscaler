@@ -67,7 +67,8 @@ impl Ts {
     }
 
     fn hms_millis(self) -> (i64, i64, i64, i64) {
-        let total_ms = (self.0 + 500) / 1000;
+        // Saturating: a hostile chapter time can be i64::MAX (security review 006 M1).
+        let total_ms = self.0.saturating_add(500) / 1000;
         let ms = total_ms % 1000;
         let total_s = total_ms / 1000;
         (total_s / 3600, (total_s / 60) % 60, total_s % 60, ms)
@@ -468,6 +469,14 @@ fn parse_units(s: &str) -> Option<Ts> {
 
 #[cfg(test)]
 mod tests {
+    /// Security review 006 M1: a hostile chapter time formats without overflowing.
+    #[test]
+    fn the_largest_time_formats_without_overflow() {
+        let t = super::Ts::from_micros(i64::MAX);
+        assert!(!t.to_string().starts_with('-'), "{t}");
+        assert!(!t.filename().starts_with('-'));
+    }
+
     use super::*;
 
     fn us(s: f64) -> Ts {

@@ -283,9 +283,10 @@ pub fn parse_probe_json(path: &Path, size: u64, json: &str) -> Result<MediaInfo>
     let chapters = raw
         .chapters
         .iter()
-        .filter_map(RawChapter::times)
+        // Numbered in file order before unreadable chapters are dropped, so `--chapters-select`
+        // and `{index}` keep matching the file.
         .zip(1..)
-        .map(|((start, end, title), number)| Chapter { number, start, end, title })
+        .filter_map(|(c, number)| c.times().map(|(start, end, title)| Chapter { number, start, end, title }))
         .collect();
     let streams = raw
         .streams

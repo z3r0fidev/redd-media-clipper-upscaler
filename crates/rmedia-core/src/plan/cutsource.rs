@@ -57,6 +57,16 @@ impl Planner<'_> {
             Ok(x) => x,
             Err(msg) => return self.error(&source.origin, IssueCode::InvalidInput, msg),
         };
+        if expanded.clips.is_empty() {
+            // Every selected chapter is empty: as good as none (review 006 M2).
+            self.issues.push(Issue {
+                severity: Severity::Warning,
+                code: IssueCode::NoChapters,
+                origin: source.origin.clone(),
+                message: format!("{} has no chapters with a length; skipped", source.path.display()),
+                detail: None,
+            });
+        }
         let before = self.jobs.len();
         for c in &expanded.clips {
             if self.cancel.is_cancelled() {
