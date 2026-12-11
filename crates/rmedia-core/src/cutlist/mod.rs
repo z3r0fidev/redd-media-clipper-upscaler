@@ -62,8 +62,61 @@ pub struct CutList {
     pub fcm: Option<Fcm>,
     /// Notes for the dry run (ignored columns, rate mismatches).
     pub notes: Vec<String>,
+    /// Warnings with their lines (YouTube's own rules, research R7): shown, and still cut.
+    pub warnings: Vec<(Origin, String)>,
     /// An EDL's source to keep (`--edl-source`, a manifest's `edl_source`; research R4).
     pub edl_source: Option<String>,
+}
+
+/// The most entries a cut-list file may hold: each becomes a job per input (security review
+/// 006 US3 M2).
+pub const MAX_ENTRIES: usize = 50_000;
+
+/// The most problems a file reports before reading stops: a hostile 16 MiB file with an
+/// error on every line would otherwise hold millions of issues (security review 006 US4 M1).
+pub const MAX_ISSUES: usize = 100;
+
+/// Whether `issues` is full; if so, adds the note that reading stopped. Called before each line.
+pub(crate) fn issues_full(issues: &mut Vec<crate::plan::Issue>, path: &std::path::Path) -> bool {
+    if issues.len() < MAX_ISSUES {
+        return false;
+    }
+    issues.push(line_issue(path, 0, format!("more than {MAX_ISSUES} problems; reading stopped there")));
+    true
+}
+
+/// A clip name from a list: empty is none; one of only dots (`.`, `..`) would make a `{name}`
+/// template invalid, so it becomes `clip`, as in EDLs (security review 006 US4 L4).
+pub(crate) fn entry_name(name: &str) -> Option<String> {
+    if name.trim().is_empty() {
+        None
+    } else if name.trim().trim_matches('.').is_empty() {
+        Some("clip".into())
+    } else {
+        Some(name.to_owned())
+    }
+}
+
+/// An error for line `line` of `path` (0: the file as a whole).
+pub(crate) fn line_issue(path: &std::path::Path, line: usize, message: String) -> crate::plan::Issue {
+    crate::plan::Issue {
+        severity: crate::plan::Severity::Error,
+        code: crate::error::IssueCode::InvalidInput,
+        origin: if line == 0 { Origin::Cli } else { Origin::Line { file: path.to_path_buf(), line } },
+        message: if line == 0 { format!("{}: {message}", path.display()) } else { message },
+        detail: None,
+    }
+}
+
+/// Reads a cut-list file as text: at most 16 MiB (`MAX_INPUT_BYTES`), UTF-8 only; text that
+/// isn't is refused with the line of its first bad byte (SC-004).
+pub(crate) fn read_text(path: &std::path::Path, what: &str) -> Result<String, Vec<crate::plan::Issue>> {
+    let bytes = crate::input::read_capped(path)
+        .map_err(|e| vec![line_issue(path, 0, format!("cannot read {what}: {e}"))])?;
+    String::from_utf8(bytes).map_err(|e| {
+        let line = crate::input::cliplist::utf8_error_line(e.as_bytes(), &e);
+        vec![line_issue(path, line, format!("{what} is not UTF-8 text"))]
+    })
 }
 
 /// One clip of a cut list, before its times are resolved against a source.
@@ -191,18 +244,16 @@ pub fn load(
             l.edl_source = edl_source.map(str::to_owned);
             CutSource::List(l)
         }),
-        other => Err(vec![crate::plan::Issue {
-            severity: crate::plan::Severity::Error,
-            code: crate::error::IssueCode::InvalidInput,
-            origin: crate::request::Origin::Cli,
-            message: format!("{}: --list-kind {} is not available yet", path.display(), other.as_str()),
-            detail: None,
-        }]),
+        CutListKind::YouTube => youtube::load(path).map(CutSource::List),
+        CutListKind::LosslessCut => losslesscut::load(path, false).map(CutSource::List),
+        CutListKind::LosslessCutFrames => losslesscut::load(path, true).map(CutSource::List),
     }
 }
 
-/// Recognises a cut list's kind for `--list-kind auto` (research R9): an `.edl` extension, or
-/// `TITLE:`/`FCM:` as the first non-blank line, is an EDL; anything else is a clip list.
+/// Recognises a cut list's kind for `--list-kind auto` (research R9): an `.edl` extension,
+/// `TITLE:`/`FCM:` or an event line as the first non-blank line, is an EDL; LosslessCut's header
+/// as the first line is `losslesscut`; anything else (YouTube text included, FR-011) is a clip
+/// list.
 pub fn detect_kind(path: &std::path::Path, text: &str) -> CutListKind {
     let edl_ext = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("edl"));
     let first =
@@ -219,8 +270,16 @@ pub fn detect_kind(path: &std::path::Path, text: &str) -> CutListKind {
     let event_line = tokens.len() >= 8
         && tokens[0].bytes().all(|b| b.is_ascii_digit())
         && tokens[tokens.len() - 4..].iter().all(is_tc);
+    // LosslessCut's header as the first non-blank line, quoted or not (senior review US4 L3).
+    let llc_header =
+        text.trim_start_matches('\u{feff}').lines().map(str::trim).find(|l| !l.is_empty()).is_some_and(|l| {
+            let cells: Vec<&str> = l.split(',').map(|c| c.trim_matches('"')).collect();
+            losslesscut::is_header(&cells)
+        });
     if edl_ext || head.starts_with("TITLE:") || head.starts_with("FCM:") || event_line {
         CutListKind::Edl
+    } else if llc_header {
+        CutListKind::LosslessCut
     } else {
         CutListKind::Clips
     }
@@ -319,6 +378,33 @@ mod tests {
         );
         assert_eq!(k("a.txt", "1:00 2:00 intro"), CutListKind::Clips);
         assert_eq!(k("a.txt", "00:00:01:00 00:00:02:00 a b c d e f"), CutListKind::Clips);
+        // T045.
+        assert_eq!(k("a.csv", "Start,End,Name\n1,2,a\n"), CutListKind::LosslessCut);
+        assert_eq!(k("a.txt", "\u{feff}Start,End,Name,tag\r\n"), CutListKind::LosslessCut);
+        assert_eq!(k("a.csv", "Start\n1\n"), CutListKind::LosslessCut);
+        assert_eq!(k("a.csv", "1,2,a\n"), CutListKind::Clips);
+        assert_eq!(k("a.csv", "start,end,name\n"), CutListKind::Clips);
+        assert_eq!(k("yt.txt", "0:00 Intro\n1:30 Setup\n12:05 Result\n"), CutListKind::Clips);
+        assert_eq!(k("a.txt", ""), CutListKind::Clips);
+        assert_eq!(k("a.csv", "\n\"Start\",\"End\",\"Name\"\n"), CutListKind::LosslessCut);
+    }
+
+    /// SC-004 for every file kind: not UTF-8 is refused with its line; over 16 MiB is refused.
+    #[test]
+    fn files_that_are_not_utf8_or_too_big_are_refused() {
+        let d = tempfile::tempdir().unwrap();
+        let f = d.path().join("list.txt");
+        for kind in
+            [CutListKind::YouTube, CutListKind::Edl, CutListKind::LosslessCut, CutListKind::LosslessCutFrames]
+        {
+            std::fs::write(&f, b"0:00 a\n0:10 b\n0:20 \xff\n").unwrap();
+            let e = load(&f, Some(kind), None).unwrap_err();
+            assert!(e[0].message.contains("not UTF-8"), "{kind:?}: {e:?}");
+            assert_eq!(e[0].origin, Origin::Line { file: f.clone(), line: 3 }, "{kind:?}");
+            std::fs::write(&f, vec![b' '; (crate::input::MAX_INPUT_BYTES + 1) as usize]).unwrap();
+            let e = load(&f, Some(kind), None).unwrap_err();
+            assert!(e[0].message.contains("16 MiB"), "{kind:?}: {e:?}");
+        }
     }
 
     #[test]

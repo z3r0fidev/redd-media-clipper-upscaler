@@ -27,7 +27,9 @@ pub async fn run(cli: &Cli, args: &ClipArgs) -> u8 {
         eprintln!("error: --list-kind and --edl-source need --list");
         return exit::USAGE;
     }
-    if args.edl_source.is_some() && args.list_kind == Some(ListKindArg::Clips) {
+    if args.edl_source.is_some()
+        && !matches!(args.list_kind, None | Some(ListKindArg::Auto | ListKindArg::Edl))
+    {
         eprintln!("error: --edl-source needs an EDL (--list-kind edl, or an .edl file)");
         return exit::USAGE;
     }
@@ -55,6 +57,9 @@ pub async fn run(cli: &Cli, args: &ClipArgs) -> u8 {
                     None | Some(ListKindArg::Auto) => None,
                     Some(ListKindArg::Clips) => Some(CutListKind::Clips),
                     Some(ListKindArg::Edl) => Some(CutListKind::Edl),
+                    Some(ListKindArg::Youtube) => Some(CutListKind::YouTube),
+                    Some(ListKindArg::Losslesscut) => Some(CutListKind::LosslessCut),
+                    Some(ListKindArg::LosslesscutFrames) => Some(CutListKind::LosslessCutFrames),
                 };
                 let cuts = match cutlist::load(&absolute(list), kind, args.edl_source.as_deref()) {
                     Ok(c) => c,

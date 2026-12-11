@@ -4,7 +4,7 @@
 use super::*;
 use crate::cutlist::chapters::{self, ChapterSelect};
 use crate::cutlist::timebase::{ResolveError, TimeBase};
-use crate::cutlist::{CutEntry, CutList, CutListReport, EntryEnd, SkippedEntry, edl};
+use crate::cutlist::{CutEntry, CutList, CutListKind, CutListReport, EntryEnd, SkippedEntry, edl};
 use crate::error::SkipCode;
 use crate::request::{CutSource, Options, PartialOptions};
 use crate::time::{EndRef, TimeRef};
@@ -56,21 +56,42 @@ impl Planner<'_> {
     /// first; a drop-frame EDL on a video without drop-frame, and an EDL whose every event falls
     /// outside the video, are refused once for the source.
     async fn plan_list(&mut self, source: &SourceRequest, media: &MediaInfo, base: &Options, list: &CutList) {
-        let inputs = self.list_users.get(&list.file).copied().unwrap_or(1);
-        let selection = match edl::select_events(list, &source.path, inputs, list.edl_source.as_deref()) {
-            Ok(s) => s,
-            Err(msg) => return self.error(&source.origin, IssueCode::InvalidInput, msg),
-        };
-        match &selection.unmatched_single {
-            Some(id) => {
-                self.edl_unmatched
-                    .entry(list.file.clone())
-                    .or_insert_with(|| (id.clone(), source.origin.clone()));
-            }
-            None => {
-                self.edl_matched.insert(list.file.clone());
+        let is_edl = list.kind == CutListKind::Edl;
+        // A list's warnings (YouTube's rules) are about the file: shown once, however many
+        // inputs it cuts.
+        let first_use = self.lists_warned.insert(list.file.clone());
+        if first_use {
+            for (origin, message) in &list.warnings {
+                self.issues.push(Issue {
+                    severity: Severity::Warning,
+                    code: IssueCode::InvalidInput,
+                    origin: origin.clone(),
+                    message: message.clone(),
+                    detail: None,
+                });
             }
         }
+        // Only an EDL names its sources; other lists cut every input (research R4).
+        let selection = if is_edl {
+            let inputs = self.list_users.get(&list.file).copied().unwrap_or(1);
+            let selection = match edl::select_events(list, &source.path, inputs, list.edl_source.as_deref()) {
+                Ok(s) => s,
+                Err(msg) => return self.error(&source.origin, IssueCode::InvalidInput, msg),
+            };
+            match &selection.unmatched_single {
+                Some(id) => {
+                    self.edl_unmatched
+                        .entry(list.file.clone())
+                        .or_insert_with(|| (id.clone(), source.origin.clone()));
+                }
+                None => {
+                    self.edl_matched.insert(list.file.clone());
+                }
+            }
+            selection
+        } else {
+            edl::Selection { kept: list.entries.clone(), ..Default::default() }
+        };
         let tb = TimeBase::from_probe(media, source.start_timecode.as_ref());
         let is_drop = |e: &CutEntry| matches!(&e.start, TimeRef::Timecode(t) if t.drop);
         if selection.kept.iter().any(is_drop) && !tb.drop_allowed {
@@ -88,10 +109,13 @@ impl Planner<'_> {
         }
         let mut skipped = list.skipped.clone();
         skipped.extend(selection.skipped);
-        let mut notes = list.notes.clone();
+        // The file's own notes (ignored tag columns), like its warnings, once (senior review
+        // 006 US4 L4).
+        let mut notes = if first_use { list.notes.clone() } else { Vec::new() };
         // Frames beyond the video's rate are refused per event; frames that stay well under it
         // suggest a timeline at another rate (23.976 conformed to 24p, research R4).
         if let (Some(nominal), Some(top)) = (tb.nominal, selection.kept.iter().filter_map(max_frames).max())
+            && is_edl
             && selection.kept.len() >= 5
             && [24, 25, 30, 50, 60].contains(&(u32::from(top) + 1))
             && u32::from(top) + 1 < nominal
@@ -132,7 +156,7 @@ impl Planner<'_> {
         let outside = |(r, _, _, before): &(Result<ClockClip, ResolveError>, ClipRequest, _, bool)| {
             *before || r.as_ref().is_ok_and(|at| at.start >= duration)
         };
-        if !clips.is_empty() && clips.iter().all(outside) {
+        if is_edl && !clips.is_empty() && clips.iter().all(outside) {
             let start = tb.start_written().unwrap_or_else(|| "00:00:00:00".into());
             return self.error(
                 &source.origin,

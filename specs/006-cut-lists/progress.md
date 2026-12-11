@@ -100,3 +100,28 @@ millisecond timestamps; MP4 is exact on both engines. Exact frames stay a bundle
 guarantee (like the other exact-timing checks, `bundled_engine()`); on other engines the tests
 allow one frame at either end on MKV (`frames_ok` in `tests/cutlist_frames.rs`). A fix on the
 cut side (padding `-t` on old engines) is roadmap work, not 006 scope.
+
+## US4 story review (T052), 2026-12-11
+
+Scope: YouTube chapter text (`cutlist/youtube.rs`), LosslessCut CSV (`cutlist/losslesscut.rs`,
+a strict RFC 4180 reader), `detect_kind`, and `plan_list` for non-EDL lists.
+Reviewers: `security-auditor`, `senior-code-reviewer` (read-only). No high findings.
+
+| # | From | Severity | Finding | Outcome |
+|---|---|---|---|---|
+| S4-M1 | security | Medium-High | One issue per bad line, uncapped: a 16 MiB file with an error on every line was OOM-killed at ~8 GB (YouTube, CSV; the EDL and clip-list readers had the same loop) | Fixed: reading stops after 100 problems (`MAX_ISSUES`) in all four readers; measured 0.02 s / 40 MB |
+| S4-M2 | security | Medium | The CSV reader built every row before the 50,000-entry check (~900 MB on 4M rows); 16M commas made 16M cells | Fixed: stops past the entry cap or the issue cap, drops blank rows, refuses more than 1,000 columns; measured 0.09 s / 62 MB |
+| S4-L3 | security | Low-Medium | A huge frame number echoed the whole cell in its error (16 MB line) | Fixed: a 24-character excerpt |
+| S4-L4 | security | Low | A `..` title or name broke a `{name}` template (fixed only for EDLs in US3) | Fixed: `entry_name` shared by both readers; dot-only names become `clip` |
+| S4-L5 | security | Low | One warning per short chapter (up to 50,000) | Fixed: ten, then "and N more" |
+| C4-M1 | senior | Medium | `0:00. Intro` refused, though the code meant to accept it | Fixed, with a test |
+| C4-L2 | senior | Low | A run of separators was stripped (`0:00 -5 degrees` → `5 degrees`) | Fixed: one separator standing alone |
+| C4-L3 | senior | Low | A LosslessCut header after blank lines, or quoted, was not recognised | Fixed in `parse` and `detect_kind` |
+| C4-L4 | senior | Low | The tag-column note repeated per input | Fixed: a list's notes and warnings once |
+| C4-L5 | senior | Low | A lone CR file gave an error per row with wrong lines | Fixed: one file-level error |
+| C4-L6 | senior | Low | Messages showed untrimmed cells | Fixed |
+| C4-L7 | senior | Low | Missing tests (start past the end, a shared list, an end past the video, `0:00.`, late header) | Added (`lists.rs` `edges_against_the_video`, unit tests) |
+| C4-L8 | senior | Low | T049 still named the `csv` crate | Fixed (and research R8 revised) |
+
+Kept (design notes, not defects): warnings use `INVALID_INPUT` at warning severity; a list
+entirely past the video gives per-line errors, not one summary (R7).

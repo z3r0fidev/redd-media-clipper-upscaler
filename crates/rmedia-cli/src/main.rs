@@ -109,8 +109,9 @@ pub struct ClipArgs {
     /// Clip list file: one clip per line, "START END|+DURATION [NAME]" (applied to every input).
     #[arg(short = 'l', long, value_name = "FILE", conflicts_with_all = ["start", "end", "duration"])]
     pub list: Option<PathBuf>,
-    /// What --list holds [default: auto: an .edl file, or one starting with TITLE: or FCM:, is
-    /// an EDL; anything else is a clip list].
+    /// What --list holds [default: auto: an .edl file, or one starting with TITLE:, FCM: or an
+    /// event line, is an EDL; LosslessCut's Start,End,Name header is losslesscut; anything else
+    /// is a clip list]. YouTube chapter text and LosslessCut frame lists are never guessed.
     #[arg(long, value_enum, value_name = "KIND", requires = "list")]
     pub list_kind: Option<ListKindArg>,
     /// The EDL source to cut: a clip, file or reel name in the EDL (needs an EDL --list).
@@ -256,7 +257,10 @@ impl UpscaleFlags {
 pub enum ListKindArg {
     Auto,
     Clips,
+    Youtube,
     Edl,
+    Losslesscut,
+    LosslesscutFrames,
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]

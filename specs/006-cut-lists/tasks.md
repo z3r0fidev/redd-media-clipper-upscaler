@@ -521,7 +521,7 @@ and refusals) give exactly the expected clips. Story 4's scenarios 1–4 hold.
 
 ### Tests for User Story 4 (write first)
 
-- [ ] T043 [P] [US4] Unit tests in `core/cutlist/youtube.rs`, using research R7's cases:
+- [X] T043 [P] [US4] Unit tests in `core/cutlist/youtube.rs`, using research R7's cases:
   - `0:00 Intro` / `1:30 Setup` / `12:05 Result` on a 20-minute video;
   - `00:00 - Intro`, `[0:00] Intro`, `1:02:03 | Q&A`, and the separators `–`, `—` and `:`;
   - `Intro 0:00` and `hello` refused with their line numbers;
@@ -531,7 +531,7 @@ and refusals) give exactly the expected clips. Story 4's scenarios 1–4 hold.
   - a start at or after the end of the video is an error;
   - SC-004: not UTF-8 refused with its line; a file over 16 MiB refused; every bad line reported
     in one pass.
-- [ ] T044 [P] [US4] Unit tests in `core/cutlist/losslesscut.rs`, using research R8's cases:
+- [X] T044 [P] [US4] Unit tests in `core/cutlist/losslesscut.rs`, using research R8's cases:
   - the header variants `Start`, `Start,End` and `Start,End,Name` (plus tag columns), and a first
     row that isn't a header;
   - `00:01:54.612` and `114.612`; an empty end and `undefined`; the quoted name `"a, ""b"""`;
@@ -541,39 +541,46 @@ and refusals) give exactly the expected clips. Story 4's scenarios 1–4 hold.
   - `losslesscut-frames`: `0,155` at 30 fps gives frames 0–155;
   - SC-004: not UTF-8 refused with its line; a file over 16 MiB refused; a row with a stray
     unquoted `"` refused with its line; every bad row reported in one pass.
-- [ ] T045 [P] [US4] Unit tests for `cutlist::detect_kind` in `core/cutlist/mod.rs`:
+- [X] T045 [P] [US4] Unit tests for `cutlist::detect_kind` in `core/cutlist/mod.rs`:
   - `.edl` → `edl`; `TITLE:` → `edl`; the LosslessCut header → `losslesscut`;
   - YouTube-looking text → `clips` (FR-011);
   - a CSV without a header → `clips`;
   - an empty file → `clips` (the clip-list parser reports the error, as today).
-- [ ] T046 [P] [US4] `cli-tests/lists.rs`:
+- [X] T046 [P] [US4] `cli-tests/lists.rs`:
   - `--list yt.txt --list-kind youtube --dry-run` gives 3 clips;
   - the same file without `--list-kind` gives exit 3 from the clip-list parser;
   - `--list llc.csv` picks `losslesscut` automatically;
   - `--list-kind losslesscut-frames` works;
   - `--list-kind` without `--list` gives exit 2.
-- [ ] T047 [P] [US4] `core-tests/cutlist_us4.rs` (real media): a YouTube file and a LosslessCut
+- [X] T047 [P] [US4] `core-tests/cutlist_us4.rs` (real media): a YouTube file and a LosslessCut
   CSV on a 60 s fixture give outputs with the expected durations (±1 frame) and names.
 
 ### Implementation for User Story 4
 
-- [ ] T048 [US4] Write `core/cutlist/youtube.rs`, following research R7: the line grammar,
+- [X] T048 [US4] Write `core/cutlist/youtube.rs`, following research R7: the line grammar,
   filling `NextStart`, the last entry ending at `EndOfMedia`, warnings as `Severity::Warning`
   issues, and errors with line numbers.
-- [ ] T049 [US4] Write `core/cutlist/losslesscut.rs`, following research R8:
-  - the `csv` crate with `flexible(true)`, without trimming quoted names;
+- [X] T049 [US4] Write `core/cutlist/losslesscut.rs`, following research R8:
+    - a strict RFC 4180 reader of its own, without trimming quoted names (planned as the `csv`
+    crate with `flexible(true)`; changed because that crate keeps a stray `"`: research R8);
   - the header rule and `undefined`;
   - the frames variant, as `TimeRef::Frame`;
   - tag columns noted once.
-- [ ] T050 [US4] In `core/cutlist/mod.rs`, add `detect_kind` (research R9) and `load` for the
+- [X] T050 [US4] In `core/cutlist/mod.rs`, add `detect_kind` (research R9) and `load` for the
   kinds `youtube`, `losslesscut` and `losslesscut-frames`. The CLI's `--list-kind` gets every
   value.
-- [ ] T051 [US4] Make T043–T047 pass.
-- [ ] T052 [US4] Story review:
+- [X] T051 [US4] Make T043–T047 pass.
+  - Done 2026-12-11. Changes from the plan: LosslessCut uses a strict RFC 4180 reader of its own
+    (research R8, revised), and the CLI tests are in `crates/rmedia-cli/tests/lists.rs`; all of
+    them also pass on ffmpeg 6.1.
+- [X] T052 [US4] Story review:
   - run `senior-code-reviewer`, and `security-auditor` (the CSV and text parsers against hostile
     input);
   - run the MinGW Windows check, and CI on Linux and Windows;
   - record the findings in `progress.md`, and fix every high and medium finding.
+  - Done 2026-12-11: no high; security S4-M1/M2 (memory on hostile files, also fixed in the
+    EDL and clip-list readers) and senior C4-M1 fixed with tests; every low fixed. CI on Linux
+    and Windows is checked after the push.
 
 ---
 

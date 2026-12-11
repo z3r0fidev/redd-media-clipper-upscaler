@@ -28,10 +28,7 @@ fn excerpt(s: &str) -> String {
 
 /// Reads an EDL file: at most 16 MiB of UTF-8 (a BOM is dropped).
 pub fn load(path: &Path) -> Result<CutList, Vec<Issue>> {
-    let bytes = crate::input::read_capped(path).map_err(|e| vec![issue(path, 0, e)])?;
-    let text =
-        String::from_utf8(bytes).map_err(|_| vec![issue(path, 0, "the EDL is not UTF-8 text".into())])?;
-    parse(path, &text)
+    parse(path, &super::read_text(path, "the EDL")?)
 }
 
 /// A transition field.
@@ -75,11 +72,15 @@ pub fn parse(path: &Path, text: &str) -> Result<CutList, Vec<Issue>> {
     let mut issues = Vec::new();
     let mut lines: Vec<Line> = Vec::new();
     let mut title = None;
-    let mut first_fcm = None; // `None` until an `FCM:` line: then a `;` before the frames means drop-frame (senior
+    let mut first_fcm = None;
+    // `None` until an `FCM:` line: then a `;` before the frames means drop-frame (senior
     // review 006 US3 M4: some exports have no FCM line).
     let mut fcm: Option<Fcm> = None;
     let mut notes = Vec::new();
     for (i, raw) in text.lines().enumerate() {
+        if super::issues_full(&mut issues, path) {
+            break;
+        }
         let n = i + 1;
         let raw = if i == 0 { raw.trim_start_matches('\u{feff}') } else { raw };
         let t = raw.trim();
@@ -146,7 +147,7 @@ pub fn parse(path: &Path, text: &str) -> Result<CutList, Vec<Issue>> {
     if !issues.is_empty() {
         issues.sort_by_key(|i| match i.origin {
             Origin::Line { line, .. } => line,
-            _ => 0,
+            _ => usize::MAX,
         });
         return Err(issues);
     }
@@ -162,6 +163,7 @@ pub fn parse(path: &Path, text: &str) -> Result<CutList, Vec<Issue>> {
         skipped,
         fcm: first_fcm,
         notes,
+        warnings: Vec::new(),
         edl_source: None,
     })
 }

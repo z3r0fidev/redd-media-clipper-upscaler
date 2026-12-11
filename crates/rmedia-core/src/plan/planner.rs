@@ -18,6 +18,8 @@ pub(super) struct Planner<'a> {
     pub(super) edl_unmatched: HashMap<PathBuf, (String, Origin)>,
     /// EDLs some input matched (senior review 006 US3 M6).
     pub(super) edl_matched: HashSet<PathBuf>,
+    /// Cut lists whose warnings were shown.
+    pub(super) lists_warned: HashSet<PathBuf>,
     /// Outputs already assigned in this plan (normalized keys).
     pub(super) claimed: HashSet<std::ffi::OsString>,
     /// Canonical source paths (normalized keys); outputs may never equal one.

@@ -24,6 +24,10 @@ pub fn parse(path: &Path, text: &str) -> Result<Vec<ClipRequest>, Vec<Issue>> {
     let mut clips = Vec::new();
     let mut issues = Vec::new();
     for (i, raw) in text.lines().enumerate() {
+        // A hostile file with an error on every line stops at the cap (security review 006 US4 M1).
+        if crate::cutlist::issues_full(&mut issues, path) {
+            break;
+        }
         let line_no = i + 1;
         let line = if i == 0 { raw.trim_start_matches('\u{feff}') } else { raw };
         let line = strip_comment(line).trim();

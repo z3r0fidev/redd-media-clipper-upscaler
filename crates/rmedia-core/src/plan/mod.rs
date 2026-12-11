@@ -90,6 +90,7 @@ pub async fn plan_with_targets(
         list_users: HashMap::new(),
         edl_unmatched: HashMap::new(),
         edl_matched: HashSet::new(),
+        lists_warned: HashSet::new(),
         claimed: HashSet::new(),
         sources: HashSet::new(),
         probes: HashMap::new(),

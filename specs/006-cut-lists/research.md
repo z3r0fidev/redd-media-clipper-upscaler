@@ -367,6 +367,10 @@ other lines silently.
   - A CSV without the header is read as a clip list, which accepts `start,end,name` lines anyway
     (no quotes).
 - TSV isn't accepted: LosslessCut can't import it either.
+- **Revised in implementation (2026-12-11).** The reader is a small strict RFC 4180 parser in
+  `cutlist/losslesscut.rs`, not the `csv` crate: the crate keeps a stray `"` inside an unquoted
+  field, and SC-004 requires refusing such a row with its line. Every malformed row is reported
+  and reading goes on at the next line; an unclosed quote ends the file.
 
 ## R9. How the user names the kind (FR-011, FR-016)
 
@@ -376,6 +380,10 @@ default `auto`. `auto` recognises only unambiguous signs:
 - an `.edl` extension, or `TITLE:`/`FCM:` as the first non-blank line, means `edl`;
 - LosslessCut's header means `losslesscut`;
 - anything else is a clip list, as today (FR-011, FR-020).
+- **Revised in US3 (senior review C3-M5, 2026-12-11).** An extension decides first; otherwise
+  only the first 4 KiB is read. A first line shaped like an EDL event line (a number, then four
+  timecodes as its last fields) is also `edl`: no clip-list line has eight or more fields ending
+  in four `HH:MM:SS:FF` values with a numeric first field. YouTube text is still never guessed.
 
 `--chapters` is a separate flag, because it needs no file. `--list` and `--chapters` can't be
 used together (usage error, exit 2). Manifests get the same choices per source (contracts).
