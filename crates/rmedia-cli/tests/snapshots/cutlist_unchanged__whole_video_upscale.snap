@@ -1,0 +1,376 @@
+---
+source: crates/rmedia-cli/tests/cutlist_unchanged.rs
+expression: doc
+---
+{
+  "issues": [],
+  "jobs": [
+    {
+      "argv": [
+        "-hide_banner",
+        "-nostdin",
+        "-n",
+        "-loglevel",
+        "warning",
+        "-progress",
+        "pipe:1",
+        "-nostats",
+        "-stats_period",
+        "0.25",
+        "-protocol_whitelist",
+        "file,pipe",
+        "-i",
+        "file:[DIR]/a.mp4",
+        "-filter_complex",
+        "[0:v]hqdn3d=1.5:1.5:6:6,split[bg0][fg0];[bg0]scale=108:192:force_original_aspect_ratio=increase,crop=108:192,zscale=min=709:tin=709:pin=709:rin=limited:m=709:t=709:p=709:r=limited,gblur=sigma=3,eq=brightness=-0.08,scale=1080:1920,setsar=1[bg];[fg0]zscale=w=1080:h=608:f=lanczos:min=709:tin=709:pin=709:rin=limited:m=709:t=709:p=709:r=limited[fg];[bg][fg]overlay=0:656,setsar=1,format=yuv420p[v]",
+        "-map",
+        "[v]",
+        "-map",
+        "0:1",
+        "-map_metadata",
+        "0",
+        "-map_chapters",
+        "0",
+        "-fps_mode",
+        "passthrough",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "medium",
+        "-crf",
+        "18",
+        "-profile:v",
+        "high",
+        "-level:v",
+        "4.2",
+        "-pix_fmt",
+        "yuv420p",
+        "-threads",
+        "[CPUS]",
+        "-colorspace",
+        "bt709",
+        "-color_primaries",
+        "bt709",
+        "-color_trc",
+        "bt709",
+        "-color_range",
+        "tv",
+        "-c:a",
+        "copy",
+        "-movflags",
+        "+faststart",
+        "-f",
+        "mp4",
+        "file:[DIR]/upscaled/.a_reddit-916.rmedia~[RUN]-1.part"
+      ],
+      "cwd": "[DIR]/upscaled/.a_reddit-916.rmedia~[RUN]-1.d",
+      "id": 1,
+      "kind": "upscale",
+      "output": "[DIR]/upscaled/a_reddit-916.mp4",
+      "requested": {
+        "end": 6.0,
+        "start": 0.0
+      },
+      "source": "[DIR]/a.mp4",
+      "status": "planned",
+      "upscale": {
+        "estimate": "[REDACTED]",
+        "hdr": "sdr",
+        "limit_warnings": [],
+        "motion": "normal",
+        "no_upscale_needed": true,
+        "preset": "reddit-916",
+        "reframe": "smart",
+        "reframe_analysis": {
+          "axis": "x",
+          "cache": "miss",
+          "crop": [
+            406,
+            720
+          ],
+          "fallback_ranges": [
+            {
+              "end": 6.0,
+              "start": 0.0
+            }
+          ],
+          "fps": 30.0,
+          "path": {
+            "hz": 10,
+            "keyframes": [
+              [
+                0.0,
+                438
+              ],
+              [
+                0.1,
+                438
+              ],
+              [
+                0.2,
+                438
+              ],
+              [
+                0.3,
+                438
+              ],
+              [
+                0.4,
+                438
+              ],
+              [
+                0.5,
+                438
+              ],
+              [
+                0.6,
+                438
+              ],
+              [
+                0.7,
+                438
+              ],
+              [
+                0.8,
+                438
+              ],
+              [
+                0.9,
+                438
+              ],
+              [
+                1.0,
+                438
+              ],
+              [
+                1.1,
+                438
+              ],
+              [
+                1.2,
+                438
+              ],
+              [
+                1.3,
+                438
+              ],
+              [
+                1.4,
+                438
+              ],
+              [
+                1.5,
+                438
+              ],
+              [
+                1.6,
+                438
+              ],
+              [
+                1.7,
+                438
+              ],
+              [
+                1.8,
+                438
+              ],
+              [
+                1.9,
+                438
+              ],
+              [
+                2.0,
+                438
+              ],
+              [
+                2.1,
+                438
+              ],
+              [
+                2.2,
+                438
+              ],
+              [
+                2.3,
+                438
+              ],
+              [
+                2.4,
+                438
+              ],
+              [
+                2.5,
+                438
+              ],
+              [
+                2.6,
+                438
+              ],
+              [
+                2.7,
+                438
+              ],
+              [
+                2.8,
+                438
+              ],
+              [
+                2.9,
+                438
+              ],
+              [
+                3.0,
+                438
+              ],
+              [
+                3.1,
+                438
+              ],
+              [
+                3.2,
+                438
+              ],
+              [
+                3.3,
+                438
+              ],
+              [
+                3.4,
+                438
+              ],
+              [
+                3.5,
+                438
+              ],
+              [
+                3.6,
+                438
+              ],
+              [
+                3.7,
+                438
+              ],
+              [
+                3.8,
+                438
+              ],
+              [
+                3.9,
+                438
+              ],
+              [
+                4.0,
+                438
+              ],
+              [
+                4.1,
+                438
+              ],
+              [
+                4.2,
+                438
+              ],
+              [
+                4.3,
+                438
+              ],
+              [
+                4.4,
+                438
+              ],
+              [
+                4.5,
+                438
+              ],
+              [
+                4.6,
+                438
+              ],
+              [
+                4.7,
+                438
+              ],
+              [
+                4.8,
+                438
+              ],
+              [
+                4.9,
+                438
+              ],
+              [
+                5.0,
+                438
+              ],
+              [
+                5.1,
+                438
+              ],
+              [
+                5.2,
+                438
+              ],
+              [
+                5.3,
+                438
+              ],
+              [
+                5.4,
+                438
+              ],
+              [
+                5.5,
+                438
+              ],
+              [
+                5.6,
+                438
+              ],
+              [
+                5.7,
+                438
+              ],
+              [
+                5.8,
+                438
+              ],
+              [
+                5.9,
+                438
+              ],
+              [
+                6.0,
+                438
+              ]
+            ]
+          },
+          "shots": [
+            {
+              "end": 6.0,
+              "kind": "fallback",
+              "start": 0.0
+            }
+          ],
+          "status": "ready"
+        },
+        "reframe_applied": "blur",
+        "size": [
+          1080,
+          1920
+        ],
+        "suggest": null,
+        "tier": "cpu",
+        "tier_reason": "auto: no Vulkan device; the classical CPU tier"
+      },
+      "warnings": []
+    }
+  ],
+  "run_id": "[REDACTED]",
+  "schema": 1,
+  "summary": {
+    "errors": 0,
+    "planned": 1,
+    "skipped": 0
+  },
+  "type": "plan"
+}

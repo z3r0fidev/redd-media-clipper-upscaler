@@ -1,0 +1,70 @@
+---
+source: crates/rmedia-cli/tests/cutlist_unchanged.rs
+expression: doc
+---
+{
+  "issues": [],
+  "jobs": [
+    {
+      "argv": [
+        "-hide_banner",
+        "-nostdin",
+        "-n",
+        "-loglevel",
+        "warning",
+        "-progress",
+        "pipe:1",
+        "-nostats",
+        "-stats_period",
+        "0.25",
+        "-ss",
+        "3.300000",
+        "-protocol_whitelist",
+        "file,pipe",
+        "-i",
+        "file:[DIR]/in.mp4",
+        "-t",
+        "6.400000",
+        "-map",
+        "0:0",
+        "-map",
+        "0:1",
+        "-map_metadata",
+        "0",
+        "-map_chapters",
+        "-1",
+        "-c",
+        "copy",
+        "-avoid_negative_ts",
+        "make_zero",
+        "-movflags",
+        "+faststart",
+        "-f",
+        "mp4",
+        "file:[DIR]/out/.in_001_00-00-03.300_00-00-09.700.rmedia~[RUN]-1.part"
+      ],
+      "id": 1,
+      "mode": "fast",
+      "output": "[DIR]/out/in_001_00-00-03.300_00-00-09.700.mp4",
+      "predicted": {
+        "end": 9.7,
+        "start": 2.0
+      },
+      "requested": {
+        "end": 9.7,
+        "start": 3.3
+      },
+      "source": "[DIR]/in.mp4",
+      "status": "planned",
+      "warnings": []
+    }
+  ],
+  "run_id": "[REDACTED]",
+  "schema": 1,
+  "summary": {
+    "errors": 0,
+    "planned": 1,
+    "skipped": 0
+  },
+  "type": "plan"
+}

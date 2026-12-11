@@ -1,0 +1,168 @@
+---
+source: crates/rmedia-cli/tests/cutlist_unchanged.rs
+expression: doc
+---
+{
+  "issues": [],
+  "jobs": [
+    {
+      "argv": [
+        "-hide_banner",
+        "-nostdin",
+        "-n",
+        "-loglevel",
+        "warning",
+        "-progress",
+        "pipe:1",
+        "-nostats",
+        "-stats_period",
+        "0.25",
+        "-protocol_whitelist",
+        "file,pipe",
+        "-i",
+        "file:[DIR]/a.mp4",
+        "-i",
+        "p-d978a906ced09b2f.png",
+        "-filter_complex",
+        "[0:v]fps=15/1,scale=720:405:flags=lanczos+accurate_rnd+full_chroma_int:in_color_matrix=bt709:in_range=tv:out_range=pc,format=rgb24,setsar=1[x];[x][1:v]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle[g]",
+        "-map",
+        "[g]",
+        "-an",
+        "-sn",
+        "-dn",
+        "-map_metadata",
+        "-1",
+        "-f",
+        "gif",
+        "-fflags",
+        "+bitexact",
+        "-loop",
+        "0",
+        "enc.gif"
+      ],
+      "gif": {
+        "allow_trim": false,
+        "budget": {
+          "hard": 100000000,
+          "soft": 8000000
+        },
+        "engine": "builtin",
+        "engine_reason": "target engine: builtin",
+        "estimate": "[REDACTED]",
+        "floors": {
+          "fps": 10,
+          "width": 320
+        },
+        "format": "gif",
+        "loop": "forever",
+        "notes": [],
+        "optimiser": null,
+        "settings": {
+          "colours": 256,
+          "dither": {
+            "bayer": 4
+          },
+          "fps": 15.0,
+          "height": 405,
+          "lossy": 0,
+          "timing": {
+            "avg_cs": 6.67,
+            "exact": false
+          },
+          "width": 720
+        },
+        "target": "reddit-post",
+        "target_verified": true
+      },
+      "id": 1,
+      "kind": "gif",
+      "notices": [
+        {
+          "code": "TIMING_APPROXIMATE",
+          "message": "15 fps is shown as 6–7 cs frame delays (≈ 15.0 fps)"
+        }
+      ],
+      "output": "[DIR]/gifs/a_reddit-post.gif",
+      "pipeline": [
+        [
+          "-hide_banner",
+          "-nostdin",
+          "-n",
+          "-loglevel",
+          "warning",
+          "-progress",
+          "pipe:1",
+          "-nostats",
+          "-stats_period",
+          "0.25",
+          "-protocol_whitelist",
+          "file,pipe",
+          "-i",
+          "file:[DIR]/a.mp4",
+          "-filter_complex",
+          "[0:v]fps=15/1,scale=720:405:flags=lanczos+accurate_rnd+full_chroma_int:in_color_matrix=bt709:in_range=tv:out_range=pc,format=rgb24,setsar=1,palettegen=max_colors=256:stats_mode=diff:reserve_transparent=1[p]",
+          "-map",
+          "[p]",
+          "-frames:v",
+          "1",
+          "-update",
+          "1",
+          "-f",
+          "image2",
+          "p-d978a906ced09b2f.png"
+        ],
+        [
+          "-hide_banner",
+          "-nostdin",
+          "-n",
+          "-loglevel",
+          "warning",
+          "-progress",
+          "pipe:1",
+          "-nostats",
+          "-stats_period",
+          "0.25",
+          "-protocol_whitelist",
+          "file,pipe",
+          "-i",
+          "file:[DIR]/a.mp4",
+          "-i",
+          "p-d978a906ced09b2f.png",
+          "-filter_complex",
+          "[0:v]fps=15/1,scale=720:405:flags=lanczos+accurate_rnd+full_chroma_int:in_color_matrix=bt709:in_range=tv:out_range=pc,format=rgb24,setsar=1[x];[x][1:v]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle[g]",
+          "-map",
+          "[g]",
+          "-an",
+          "-sn",
+          "-dn",
+          "-map_metadata",
+          "-1",
+          "-f",
+          "gif",
+          "-fflags",
+          "+bitexact",
+          "-loop",
+          "0",
+          "enc.gif"
+        ]
+      ],
+      "requested": {
+        "end": 6.0,
+        "start": 0.0
+      },
+      "source": "[DIR]/a.mp4",
+      "status": "planned",
+      "warnings": [
+        "15 fps is shown as 6–7 cs frame delays (≈ 15.0 fps)"
+      ]
+    }
+  ],
+  "run_id": "[REDACTED]",
+  "schema": 1,
+  "summary": {
+    "errors": 0,
+    "planned": 1,
+    "skipped": 0
+  },
+  "type": "plan"
+}

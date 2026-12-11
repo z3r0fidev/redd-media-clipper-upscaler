@@ -75,7 +75,7 @@ data-model.md, contracts/, quickstart.md
 user-visible change yet: every existing test passes, and T004's snapshots change only by the
 `origin` key added in T010.
 
-- [ ] T004 Write the SC-005 guard first in `cli-tests/cutlist_unchanged.rs`:
+- [X] T004 Write the SC-005 guard first in `cli-tests/cutlist_unchanged.rs`:
   `plan_unchanged_for_clock_times`. Run `rmedia clip`/`batch --dry-run --json` (so the JSON goes
   through `render.rs`'s `plan_doc`) on:
   - a clip list using every 0.5.0 time form;
