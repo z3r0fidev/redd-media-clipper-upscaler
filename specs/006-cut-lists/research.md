@@ -290,9 +290,17 @@ the wrong times in the dry run (FR-017).
     documented.
 
 **Fixtures.** testkit writes an `;FFMETADATA1` file from a Rust string and muxes it with
-`-map_chapters`, through `exec::process`. It gives 5 chapters (0, 2, 4, 7, 8.5, 10 s) with the
-titles `Intro \= café`, `日本語 / slash: "q"`, `Émoji 🎬`, `a/b:c*?` and `Outro`, in both MKV and
-MP4. No two chapters start at the same time.
+`-map_chapters` (T007: `Fixture::metadata`, part of the fixture's hash). It gives 5 chapters of
+2 s with the titles `Intro \= café` (read back as `Intro = café`), `日本語 / slash: "q"`,
+`Émoji 🎬` (with an ANSI escape), `a/b:c*?` and `Outro`, in both MKV and MP4. No two chapters
+start at the same time.
+
+**Verified 2026-12-10 (T006/T007, FFmpeg n9.0.2):** Matroska chapters come back on a
+`1/1000000000` time base and MP4 chapters on the audio's (`1/44100`), both exact. Matroska
+writes the timecode as the container's upper-case `TIMECODE`; MP4 puts `timecode` on the video
+stream and on a `tmcd` data stream. **An MP4 chapter track always starts at 0:** a first chapter
+written at 1 s comes back at 0, so a source's first chapter can begin before its first video
+frame (the zero-point shift then clamps it to 0).
 
 ## R7. YouTube chapter text (FR-007)
 

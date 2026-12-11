@@ -64,6 +64,9 @@ fn spec_hash(kind: Fixture, h: &mut Sha256) {
         h.update(a);
         h.update([0]);
     }
+    if let Some(meta) = kind.metadata() {
+        h.update(meta);
+    }
 }
 
 pub fn fixture(kind: Fixture) -> PathBuf {
@@ -85,10 +88,18 @@ pub fn fixture(kind: Fixture) -> PathBuf {
     } else {
         std::fs::write(dir.join("subs.srt"), SRT).expect("write srt");
         std::fs::write(dir.join("chapters.txt"), CHAPTERS).expect("write chapters");
+        let meta = dir.join(format!("{}.meta", kind.file_name()));
+        if let Some(text) = kind.metadata() {
+            std::fs::write(&meta, text).expect("write fixture metadata");
+        }
         let dir_s = dir.to_string_lossy().into_owned();
         let src_s = src.as_deref().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
-        let args: Vec<String> =
-            kind.args().iter().map(|a| a.replace("{dir}", &dir_s).replace("{src}", &src_s)).collect();
+        let meta_s = meta.to_string_lossy().into_owned();
+        let args: Vec<String> = kind
+            .args()
+            .iter()
+            .map(|a| a.replace("{dir}", &dir_s).replace("{src}", &src_s).replace("{meta}", &meta_s))
+            .collect();
         let out = Command::new(ffmpeg())
             .args(["-hide_banner", "-loglevel", "error", "-nostdin", "-y"])
             .args(&args)

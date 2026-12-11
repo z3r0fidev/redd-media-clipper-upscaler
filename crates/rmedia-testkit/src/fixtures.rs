@@ -110,6 +110,23 @@ pub enum Fixture {
     /// 640x360 @ 30000/1001 fps (29.97), 12 s, testsrc2 with stereo AAC: a length limit is not a
     /// whole number of frames.
     FitNtsc,
+    // --- 006 (cut lists) ---------------------------------------------------------------------
+    /// 320x240 @ 25 fps, 10 s with AAC, Matroska: five 2 s chapters whose titles need care
+    /// (an escaped `=`, CJK, `/`, `:`, quotes, emoji, an ANSI escape, characters Windows refuses
+    /// in file names; research R6).
+    Chapters5Mkv,
+    /// `Chapters5Mkv`'s chapters in MP4.
+    Chapters5Mp4,
+    /// 160x120 @ 25 fps, 40 s, Matroska: 20 chapters of 2 s (`Part 01`…`Part 20`; SC-003).
+    Chapters20Mkv,
+    /// 160x120 @ 25 fps, 6 s, Matroska: three 2 s chapters all titled `Part`.
+    ChaptersDupTitles,
+    /// 160x120 @ 25 fps, 6 s, Matroska: `A` [0, 2), a zero-length `Empty` at 2.5 s, `B` [3, 6).
+    ChapterZeroLen,
+    /// 320x240 @ 25 fps, 6 s MP4 with AAC whose video starts at about 0.5 s (`-itsoffset`), with
+    /// chapters at [0, 3) and [3, 6) on the container timeline (the zero-point shift). (An MP4
+    /// chapter track always starts at 0, so the first chapter can't start later.)
+    ChaptersOffsetMp4,
 }
 
 impl Fixture {
@@ -163,6 +180,12 @@ impl Fixture {
             Fixture::FitShort => "fit-short.mp4",
             Fixture::FitUhd => "fit-uhd.mp4",
             Fixture::FitNtsc => "fit-ntsc.mp4",
+            Fixture::Chapters5Mkv => "chapters5.mkv",
+            Fixture::Chapters5Mp4 => "chapters5.mp4",
+            Fixture::Chapters20Mkv => "chapters20.mkv",
+            Fixture::ChaptersDupTitles => "chapters-dup.mkv",
+            Fixture::ChapterZeroLen => "chapter-zero.mkv",
+            Fixture::ChaptersOffsetMp4 => "chapters-offset.mp4",
         }
     }
 
@@ -176,9 +199,42 @@ impl Fixture {
         }
     }
 
+    /// The fixture's own ffmetadata (chapters), written to `{dir}/<file name>.meta` before
+    /// ffmpeg runs and part of the fixture's hash.
+    pub(super) fn metadata(self) -> Option<String> {
+        let even = |n: u32, secs: u32, title: &dyn Fn(u32) -> String| {
+            (0..n).map(|i| (i * secs * 1000, (i + 1) * secs * 1000, title(i + 1))).collect::<Vec<_>>()
+        };
+        let chapters: Vec<(u32, u32, String)> = match self {
+            Fixture::Chapters5Mkv | Fixture::Chapters5Mp4 => {
+                let titles =
+                    ["Intro \\= café", "日本語 / slash: \"q\"", "Émoji \u{1b}[2J🎬", "a/b:c*?", "Outro"];
+                even(5, 2, &|i| titles[i as usize - 1].to_owned())
+            }
+            Fixture::Chapters20Mkv => even(20, 2, &|i| format!("Part {i:02}")),
+            Fixture::ChaptersDupTitles => even(3, 2, &|_| "Part".to_owned()),
+            Fixture::ChapterZeroLen => {
+                vec![(0, 2000, "A".into()), (2500, 2500, "Empty".into()), (3000, 6000, "B".into())]
+            }
+            Fixture::ChaptersOffsetMp4 => vec![(0, 3000, "One".into()), (3000, 6000, "Two".into())],
+            _ => return None,
+        };
+        let mut meta = String::from(";FFMETADATA1\n");
+        for (start, end, title) in chapters {
+            meta.push_str(&format!("[CHAPTER]\nTIMEBASE=1/1000\nSTART={start}\nEND={end}\ntitle={title}\n"));
+        }
+        Some(meta)
+    }
+
     /// ffmpeg arguments (before the output path). `{dir}` is replaced with the fixture dir.
     pub(super) fn args(self) -> Vec<&'static str> {
         match self {
+            Fixture::Chapters5Mkv => chapter_args("320x240", 10, true, None, "matroska"),
+            Fixture::Chapters5Mp4 => chapter_args("320x240", 10, true, None, "mp4"),
+            Fixture::Chapters20Mkv => chapter_args("160x120", 40, false, None, "matroska"),
+            Fixture::ChaptersDupTitles => chapter_args("160x120", 6, false, None, "matroska"),
+            Fixture::ChapterZeroLen => chapter_args("160x120", 6, false, None, "matroska"),
+            Fixture::ChaptersOffsetMp4 => chapter_args("320x240", 6, true, Some("0.5"), "mp4"),
             Fixture::FitBusy => fit_args(30, Some(2)),
             Fixture::FitNoAudio => fit_args(30, None),
             Fixture::FitSurround => fit_args(10, Some(6)),
@@ -1028,6 +1084,39 @@ pub(super) fn smart_args(
         a.extend(["-c:a", "aac", "-shortest"]);
     }
     a.extend(["-f", "mp4"]);
+    a
+}
+
+/// Arguments for the 006 chapter fixtures: testsrc2 at 25 fps (2 s GOPs), optionally with a sine
+/// track and the video delayed by `video_offset` seconds, with the chapters of
+/// [`Fixture::metadata`] (`{meta}`), in `format`.
+pub(super) fn chapter_args(
+    size: &str,
+    secs: u32,
+    audio: bool,
+    video_offset: Option<&'static str>,
+    format: &'static str,
+) -> Vec<&'static str> {
+    let leak = |s: String| -> &'static str { Box::leak(s.into_boxed_str()) };
+    let mut a = Vec::new();
+    if let Some(off) = video_offset {
+        a.extend(["-itsoffset", off]);
+    }
+    a.extend(["-f", "lavfi", "-i", leak(format!("testsrc2=size={size}:rate=25:duration={secs}"))]);
+    if audio {
+        a.extend(["-f", "lavfi", "-i", leak(format!("sine=frequency=440:duration={secs}"))]);
+    }
+    let meta = if audio { "2" } else { "1" };
+    a.extend(["-i", "{meta}", "-map", "0:v"]);
+    if audio {
+        a.extend(["-map", "1:a"]);
+    }
+    a.extend(["-map_metadata", meta, "-map_chapters", meta]);
+    a.extend(["-c:v", "libx264", "-preset", "veryfast", "-g", "50", "-pix_fmt", "yuv420p"]);
+    if audio {
+        a.extend(["-c:a", "aac"]);
+    }
+    a.extend(["-f", format]);
     a
 }
 

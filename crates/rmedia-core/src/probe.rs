@@ -177,6 +177,29 @@ pub struct MediaInfo {
     /// Container start time (earliest stream). User time 0 is `zero_point()`.
     pub start_time: Ts,
     pub streams: Vec<StreamInfo>,
+    /// Embedded chapters in file order, on the container timeline (feature 006, research R6).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "ts", ts(as = "Option<Vec<Chapter>>", optional))]
+    pub chapters: Vec<Chapter>,
+    /// The start-timecode tag as written: the video stream's, then the container's, then a
+    /// `tmcd` data stream's (research R2). Checked only when a timecode is used.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub timecode_tag: Option<String>,
+}
+
+/// An embedded chapter (feature 006). Times are exact (from ffprobe's integer `start`/`end` and
+/// the chapter's time base) and on the container timeline, not yet shifted by `zero_point()`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct Chapter {
+    /// 1-based, in file order.
+    pub number: u32,
+    pub start: Ts,
+    pub end: Ts,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub title: Option<String>,
 }
 
 impl MediaInfo {
@@ -223,6 +246,7 @@ pub async fn probe(tools: &Tools, path: &Path, cancel: &CancellationToken) -> Re
         "json".into(),
         "-show_format".into(),
         "-show_streams".into(),
+        "-show_chapters".into(),
         file_arg(path),
     ];
     let out = with_timeout(run_capture(&tools.ffprobe.path, &args, cancel), path).await?;
@@ -255,55 +279,65 @@ pub fn parse_probe_json(path: &Path, size: u64, json: &str) -> Result<MediaInfo>
     let format = raw
         .format
         .ok_or_else(|| Error::ProbeFailed { path: path.to_path_buf(), message: "not a media file".into() })?;
-    let streams =
-        raw.streams
-            .into_iter()
-            .map(|s| StreamInfo {
-                index: s.index,
-                kind: match s.codec_type.as_deref() {
-                    Some("video") => StreamKind::Video,
-                    Some("audio") => StreamKind::Audio,
-                    Some("subtitle") => StreamKind::Subtitle,
-                    Some("data") => StreamKind::Data,
-                    Some("attachment") => StreamKind::Attachment,
-                    _ => StreamKind::Unknown,
-                },
-                codec: s.codec_name.unwrap_or_default(),
-                width: s.width,
-                height: s.height,
-                frame_rate: s.avg_frame_rate.as_deref().and_then(parse_rational),
-                has_alpha: s.pix_fmt.as_deref().is_some_and(has_alpha_plane),
-                pix_fmt: s.pix_fmt,
-                is_attached_pic: s.disposition.is_some_and(|d| d.attached_pic == 1),
-                language: s.tags.as_ref().and_then(|t| t.language.clone()),
-                start_time: s.start_time.as_deref().and_then(parse_secs),
-                // Matroska/WebM streams have no duration field; ffmpeg writes a DURATION tag instead.
-                duration: s.duration.as_deref().and_then(parse_secs).or_else(|| {
-                    s.tags.as_ref().and_then(|t| t.duration.as_deref()).and_then(parse_clock_tag)
-                }),
-                codec_tag: s.codec_tag_string.filter(|t| !t.is_empty() && !t.starts_with('[')),
-                channels: s.channels.filter(|c| *c > 0),
-                rotation: s
-                    .side_data_list
-                    .iter()
-                    .flatten()
-                    .find_map(|d| d.rotation)
-                    .map(|r| r.round() as i32)
-                    .filter(|r| r.rem_euclid(360) != 0),
-                sar: s.sample_aspect_ratio.as_deref().and_then(parse_ratio),
-                field_order: s.field_order.filter(|f| f != "unknown"),
-                color_space: known(s.color_space),
-                color_primaries: known(s.color_primaries),
-                color_transfer: known(s.color_transfer),
-                color_range: known(s.color_range),
-                r_frame_rate: s.r_frame_rate.as_deref().and_then(parse_rational),
-                nb_frames: s.nb_frames.as_deref().and_then(|n| n.parse().ok()).filter(|n| *n > 0),
-                time_base: s.time_base.as_deref().and_then(parse_rational),
-                profile: s.profile.filter(|p| !p.is_empty() && p != "unknown"),
-                level: s.level.filter(|l| *l > 0),
-                has_b_frames: s.has_b_frames,
-            })
-            .collect();
+    let timecode_tag = timecode_tag(&raw.streams, &format);
+    let chapters = raw
+        .chapters
+        .iter()
+        .filter_map(RawChapter::times)
+        .zip(1..)
+        .map(|((start, end, title), number)| Chapter { number, start, end, title })
+        .collect();
+    let streams = raw
+        .streams
+        .into_iter()
+        .map(|s| StreamInfo {
+            index: s.index,
+            kind: match s.codec_type.as_deref() {
+                Some("video") => StreamKind::Video,
+                Some("audio") => StreamKind::Audio,
+                Some("subtitle") => StreamKind::Subtitle,
+                Some("data") => StreamKind::Data,
+                Some("attachment") => StreamKind::Attachment,
+                _ => StreamKind::Unknown,
+            },
+            codec: s.codec_name.unwrap_or_default(),
+            width: s.width,
+            height: s.height,
+            frame_rate: s.avg_frame_rate.as_deref().and_then(parse_rational),
+            has_alpha: s.pix_fmt.as_deref().is_some_and(has_alpha_plane),
+            pix_fmt: s.pix_fmt,
+            is_attached_pic: s.disposition.is_some_and(|d| d.attached_pic == 1),
+            language: s.tags.as_ref().and_then(|t| t.get("language")).map(str::to_owned),
+            start_time: s.start_time.as_deref().and_then(parse_secs),
+            // Matroska/WebM streams have no duration field; ffmpeg writes a DURATION tag instead.
+            duration: s
+                .duration
+                .as_deref()
+                .and_then(parse_secs)
+                .or_else(|| s.tags.as_ref().and_then(|t| t.get("DURATION")).and_then(parse_clock_tag)),
+            codec_tag: s.codec_tag_string.filter(|t| !t.is_empty() && !t.starts_with('[')),
+            channels: s.channels.filter(|c| *c > 0),
+            rotation: s
+                .side_data_list
+                .iter()
+                .flatten()
+                .find_map(|d| d.rotation)
+                .map(|r| r.round() as i32)
+                .filter(|r| r.rem_euclid(360) != 0),
+            sar: s.sample_aspect_ratio.as_deref().and_then(parse_ratio),
+            field_order: s.field_order.filter(|f| f != "unknown"),
+            color_space: known(s.color_space),
+            color_primaries: known(s.color_primaries),
+            color_transfer: known(s.color_transfer),
+            color_range: known(s.color_range),
+            r_frame_rate: s.r_frame_rate.as_deref().and_then(parse_rational),
+            nb_frames: s.nb_frames.as_deref().and_then(|n| n.parse().ok()).filter(|n| *n > 0),
+            time_base: s.time_base.as_deref().and_then(parse_rational),
+            profile: s.profile.filter(|p| !p.is_empty() && p != "unknown"),
+            level: s.level.filter(|l| *l > 0),
+            has_b_frames: s.has_b_frames,
+        })
+        .collect();
     Ok(MediaInfo {
         path: path.to_path_buf(),
         size,
@@ -312,6 +346,8 @@ pub fn parse_probe_json(path: &Path, size: u64, json: &str) -> Result<MediaInfo>
         duration: format.duration.as_deref().and_then(parse_secs),
         start_time: format.start_time.as_deref().and_then(parse_secs).unwrap_or(Ts::ZERO),
         streams,
+        chapters,
+        timecode_tag,
     })
 }
 
@@ -457,6 +493,46 @@ struct RawProbe {
     #[serde(default)]
     streams: Vec<RawStream>,
     format: Option<RawFormat>,
+    #[serde(default)]
+    chapters: Vec<RawChapter>,
+}
+
+/// A chapter as ffprobe prints it. `start`/`end` are integers on `time_base`; ids (Matroska
+/// UIDs can exceed `i64`) and the rounded `start_time`/`end_time` are not used.
+#[derive(Deserialize)]
+struct RawChapter {
+    time_base: Option<String>,
+    start: Option<serde_json::Value>,
+    end: Option<serde_json::Value>,
+    tags: Option<RawTags>,
+}
+
+impl RawChapter {
+    /// Exact start and end (saturating, never negative) and the title, or `None` when the
+    /// times can't be read.
+    fn times(&self) -> Option<(Ts, Ts, Option<String>)> {
+        let (num, den) = self.time_base.as_deref().and_then(parse_rational)?;
+        let at = |v: &serde_json::Value| -> Option<Ts> {
+            let ticks = v.as_i64().map(i128::from).or_else(|| v.as_u64().map(i128::from))?;
+            let us = ticks.checked_mul(i128::from(num))?.checked_mul(1_000_000)? / i128::from(den).max(1);
+            Some(Ts::from_micros(us.clamp(0, i128::from(i64::MAX)) as i64))
+        };
+        let (start, end) = (at(self.start.as_ref()?)?, at(self.end.as_ref()?)?);
+        let title = self.tags.as_ref().and_then(|t| t.get_ignore_case("title")).map(str::to_owned);
+        Some((start, end, title))
+    }
+}
+
+/// The start-timecode tag (research R2): the first real video stream's, then the container's,
+/// then a `tmcd` data stream's; keys matched without regard to case.
+fn timecode_tag(streams: &[RawStream], format: &RawFormat) -> Option<String> {
+    let tag = |t: &Option<RawTags>| t.as_ref().and_then(|t| t.get_ignore_case("timecode")).map(str::to_owned);
+    let video = streams.iter().find(|s| {
+        s.codec_type.as_deref() == Some("video") && s.disposition.as_ref().is_none_or(|d| d.attached_pic != 1)
+    });
+    video.and_then(|v| tag(&v.tags)).or_else(|| tag(&format.tags)).or_else(|| {
+        streams.iter().filter(|s| s.codec_tag_string.as_deref() == Some("tmcd")).find_map(|s| tag(&s.tags))
+    })
 }
 
 #[derive(Deserialize)]
@@ -500,11 +576,27 @@ struct RawDisposition {
     attached_pic: u8,
 }
 
-#[derive(Deserialize)]
-struct RawTags {
-    language: Option<String>,
-    #[serde(rename = "DURATION")]
-    duration: Option<String>,
+/// A tag map. ffprobe prints tag values as strings; anything else is ignored, so an odd tag
+/// can't make a file unreadable.
+#[derive(Deserialize, Default)]
+#[serde(transparent)]
+struct RawTags(std::collections::BTreeMap<String, serde_json::Value>);
+
+impl RawTags {
+    /// The value of `key`, matched exactly.
+    fn get(&self, key: &str) -> Option<&str> {
+        self.0.get(key).and_then(serde_json::Value::as_str)
+    }
+
+    /// The value of `key`, matched without regard to ASCII case (Matroska writes `TITLE`,
+    /// `TIMECODE`). Empty values count as missing.
+    fn get_ignore_case(&self, key: &str) -> Option<&str> {
+        self.0
+            .iter()
+            .filter(|(k, _)| k.eq_ignore_ascii_case(key))
+            .find_map(|(_, v)| v.as_str())
+            .filter(|v| !v.trim().is_empty())
+    }
 }
 
 /// `HH:MM:SS.nnnnnnnnn` (Matroska DURATION tag) → Ts.
@@ -521,6 +613,7 @@ struct RawFormat {
     format_name: Option<String>,
     duration: Option<String>,
     start_time: Option<String>,
+    tags: Option<RawTags>,
 }
 
 #[cfg(test)]
@@ -532,6 +625,97 @@ mod tests {
             r#"{{"streams":[{{"index":0,"codec_type":"video","codec_name":"h264","width":1920,"height":1080{fields}}}],"format":{{"format_name":"mov,mp4"}}}}"#
         );
         parse_probe_json(Path::new("x.mp4"), 1, &json).unwrap().streams.remove(0)
+    }
+
+    fn probe_json(json: serde_json::Value) -> MediaInfo {
+        parse_probe_json(Path::new("x.mkv"), 1, &json.to_string()).unwrap()
+    }
+
+    /// T006 (006, research R6): chapters with exact integer times on each chapter's own time
+    /// base, MKV UIDs as ids, case-insensitive title keys, and a missing title.
+    #[test]
+    fn chapters_are_exact_and_numbered_in_file_order() {
+        let m = probe_json(serde_json::json!({
+            "streams": [{"index":0,"codec_type":"video","codec_name":"h264"}],
+            "format": {"format_name":"matroska,webm"},
+            "chapters": [
+                {"id": 18446744073709551615u64, "time_base":"1/1000000000", "start":0, "start_time":"0.000000",
+                 "end":2500000000i64, "end_time":"2.500000", "tags":{"TITLE":"Intro \\= café"}},
+                {"id": 7, "time_base":"1/44100", "start":110250, "end":220500, "tags":{"title":"日本語"}},
+                {"id": 8, "time_base":"1/1000", "start":5000, "end":5000},
+                {"id": 9, "time_base":"1/1000", "start":"bad", "end":6000},
+            ],
+        }));
+        let got: Vec<_> = m.chapters.iter().map(|c| (c.number, c.start, c.end, c.title.as_deref())).collect();
+        let s = Ts::from_secs_f64;
+        assert_eq!(
+            got,
+            vec![
+                (1, s(0.0), s(2.5), Some("Intro \\= café")),
+                (2, s(2.5), s(5.0), Some("日本語")),
+                (3, s(5.0), s(5.0), None),
+            ],
+            "a chapter whose times can't be read is dropped; numbers stay in file order"
+        );
+    }
+
+    #[test]
+    fn huge_chapter_times_saturate() {
+        let m = probe_json(serde_json::json!({
+            "streams": [], "format": {"format_name":"matroska,webm"},
+            "chapters": [{"id":1, "time_base":"1000000/1", "start":0, "end":9223372036854775807i64}],
+        }));
+        assert_eq!(m.chapters[0].end, Ts::from_micros(i64::MAX));
+        assert!(m.chapters[0].start == Ts::ZERO);
+    }
+
+    /// Research R2: the video stream's `timecode` tag first, then the format's (Matroska writes
+    /// `TIMECODE`), then a `tmcd` data stream; keys matched without regard to case.
+    #[test]
+    fn timecode_tag_order_and_case() {
+        let video = |tags: serde_json::Value| serde_json::json!({"index":0,"codec_type":"video","codec_name":"h264","tags":tags});
+        let tmcd = serde_json::json!({"index":2,"codec_type":"data","codec_tag_string":"tmcd","tags":{"timecode":"03:00:00:00"}});
+        let fmt = |tags: serde_json::Value| serde_json::json!({"format_name":"mov,mp4","tags":tags});
+        let cases = [
+            (
+                serde_json::json!({"streams":[video(serde_json::json!({"timecode":"01:00:00;00"})), tmcd.clone()],
+                "format":fmt(serde_json::json!({"timecode":"02:00:00:00"}))}),
+                Some("01:00:00;00"),
+            ),
+            (
+                serde_json::json!({"streams":[video(serde_json::json!({})), tmcd.clone()],
+                "format":fmt(serde_json::json!({"TIMECODE":"02:00:00:00"}))}),
+                Some("02:00:00:00"),
+            ),
+            (
+                serde_json::json!({"streams":[video(serde_json::json!({"language":"eng"})), tmcd]})
+                    .as_object()
+                    .cloned()
+                    .map(|mut o| {
+                        o.insert("format".into(), fmt(serde_json::json!({})));
+                        serde_json::Value::Object(o)
+                    })
+                    .unwrap(),
+                Some("03:00:00:00"),
+            ),
+            (
+                serde_json::json!({"streams":[video(serde_json::json!({}))], "format":fmt(serde_json::json!({}))}),
+                None,
+            ),
+        ];
+        for (json, want) in cases {
+            assert_eq!(probe_json(json).timecode_tag.as_deref(), want);
+        }
+    }
+
+    /// Empty chapters and no tag are left out of `info` JSON, as before 006.
+    #[test]
+    fn empty_chapters_and_tag_are_not_serialized() {
+        let m = probe_json(
+            serde_json::json!({"streams":[], "format":{"format_name":"mov,mp4","duration":"1.0"}}),
+        );
+        let v = serde_json::to_value(&m).unwrap();
+        assert!(v.get("chapters").is_none() && v.get("timecode_tag").is_none(), "{v}");
     }
 
     #[test]
