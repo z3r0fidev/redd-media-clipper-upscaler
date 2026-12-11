@@ -101,6 +101,13 @@ pub async fn plan_with_targets(
         planner.plan_source(req, source).await;
     }
     planner.check_free_space();
+    // Videos without chapters are skipped with a warning, unless that left nothing at all to
+    // do: then they are errors (exit 5, research R6).
+    if planner.jobs.is_empty() {
+        for i in planner.issues.iter_mut().filter(|i| i.code == IssueCode::NoChapters) {
+            i.severity = Severity::Error;
+        }
+    }
     Plan {
         run_id: planner.run_id,
         smart: SmartTotals::of(&planner.jobs),

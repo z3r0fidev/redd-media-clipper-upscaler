@@ -223,9 +223,12 @@ pub fn parse(path: &Path, text: &str, cli: &Options) -> Result<BatchRequest, Vec
             origin: Origin::Line { file: path.to_path_buf(), line },
         };
         match sources.iter_mut().find(|s| s.path == input) {
-            Some(s) => match &mut s.cuts {
-                CutSource::Clips(c) => c.push(clip),
-            },
+            // Rows only ever give explicit clips here, so the source's cuts are `Clips`.
+            Some(s) => {
+                if let CutSource::Clips(c) = &mut s.cuts {
+                    c.push(clip);
+                }
+            }
             None => sources.push(SourceRequest {
                 path: input,
                 cuts: CutSource::Clips(vec![clip]),

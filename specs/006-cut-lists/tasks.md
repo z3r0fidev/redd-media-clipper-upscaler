@@ -195,7 +195,7 @@ scenarios 1–5 say.
 
 ### Tests for User Story 1 (write first; they must fail)
 
-- [ ] T012 [P] [US1] Unit tests in `core/cutlist/chapters.rs`:
+- [X] T012 [P] [US1] Unit tests in `core/cutlist/chapters.rs`:
   - `ChapterSelect` parses `2,4-6` and refuses `0`, `4-2`, `x` and the empty list;
   - selecting by titles (case-insensitive) plus numbers gives the union;
   - a selection matching nothing is an error;
@@ -233,7 +233,7 @@ scenarios 1–5 say.
 
 ### Implementation for User Story 1
 
-- [ ] T015 [US1] Write `core/cutlist/chapters.rs`: `ChapterSelect` (parse, union, empty means
+- [X] T015 [US1] Write `core/cutlist/chapters.rs`: `ChapterSelect` (parse, union, empty means
   all) and `expand` (zero-point shift, skip codes, names, chapter-number index). Add
   `CutSource::Chapters { select }` in `core/request.rs`.
 - [ ] T016 [US1] `core/plan/cutsource.rs`:
@@ -245,7 +245,7 @@ scenarios 1–5 say.
 
   In `core/plan/mod.rs` `plan_with_targets`: if no job was planned and every chapter source
   reported `NO_CHAPTERS`, promote those warnings to errors.
-- [ ] T017 [US1] `cli/main.rs`:
+- [X] T017 [US1] `cli/main.rs`:
   - add `--chapters` (a flag), `--chapters-select SEL` and `--chapters-title TITLE`
     (repeatable) to `ClipArgs`; each `--chapters*` implies `--chapters`;
   - add `chapters` to `-s`'s `required_unless_present_any`; make it conflict with

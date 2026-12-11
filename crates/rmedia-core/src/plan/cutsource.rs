@@ -2,7 +2,9 @@
 //! `plan_clip` (research R10).
 
 use super::*;
-use crate::request::{CutSource, Options};
+use crate::cutlist::CutListReport;
+use crate::cutlist::chapters::{self, ChapterSelect};
+use crate::request::{CutSource, Options, PartialOptions};
 use crate::time::EndRef;
 
 impl Planner<'_> {
@@ -27,7 +29,62 @@ impl Planner<'_> {
                     self.plan_clip(source, media, i + 1, clip, at, &opts).await;
                 }
             }
+            CutSource::Chapters { select } => self.plan_chapters(source, media, base, select).await,
         }
+    }
+
+    /// One clip per selected chapter (research R6). A video without chapters is a
+    /// `NO_CHAPTERS` warning here; `plan_with_targets` makes it an error when nothing at all
+    /// was planned.
+    async fn plan_chapters(
+        &mut self,
+        source: &SourceRequest,
+        media: &MediaInfo,
+        base: &Options,
+        select: &ChapterSelect,
+    ) {
+        if media.chapters.is_empty() {
+            self.issues.push(Issue {
+                severity: Severity::Warning,
+                code: IssueCode::NoChapters,
+                origin: source.origin.clone(),
+                message: format!("{} has no chapters; skipped", source.path.display()),
+                detail: None,
+            });
+            return;
+        }
+        let expanded = match chapters::expand(&media.chapters, media.zero_point(), select) {
+            Ok(x) => x,
+            Err(msg) => return self.error(&source.origin, IssueCode::InvalidInput, msg),
+        };
+        let before = self.jobs.len();
+        for c in &expanded.clips {
+            if self.cancel.is_cancelled() {
+                return;
+            }
+            let clip = ClipRequest {
+                start: c.start.into(),
+                end: EndRef::At(c.end.into()),
+                name: Some(c.name.clone()),
+                overrides: PartialOptions::default(),
+                origin: c.origin.clone(),
+            };
+            let at = ClockClip { start: c.start, end: EndSpec::At(c.end) };
+            self.plan_clip(source, media, c.index, &clip, at, base).await;
+        }
+        self.cut_lists.push(CutListReport {
+            source: source.path.clone(),
+            kind: "chapters".into(),
+            file: None,
+            title: None,
+            fcm: None,
+            start_timecode: None,
+            frame_rate: None,
+            vfr: false,
+            clips: self.jobs.len() - before,
+            skipped: expanded.skipped,
+            notes: Vec::new(),
+        });
     }
 }
 

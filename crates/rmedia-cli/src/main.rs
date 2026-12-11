@@ -18,6 +18,8 @@ pub mod exit {
     pub const USAGE: u8 = 2;
     pub const INVALID_INPUT: u8 = 3;
     pub const ENGINE: u8 = 4;
+    /// `--chapters` and no input had chapters: nothing was cut (feature 006).
+    pub const NO_CHAPTERS: u8 = 5;
     pub const CANCELLED: u8 = 130;
 }
 
@@ -100,12 +102,22 @@ pub struct ClipArgs {
         long,
         value_name = "TIME",
         allow_hyphen_values = true,
-        required_unless_present_any = ["list", "list_fit_targets"]
+        required_unless_present_any = ["list", "list_fit_targets", "chapters", "chapters_select", "chapters_title"]
     )]
     pub start: Option<String>,
     /// Clip list file: one clip per line, "START END|+DURATION [NAME]" (applied to every input).
     #[arg(short = 'l', long, value_name = "FILE", conflicts_with_all = ["start", "end", "duration"])]
     pub list: Option<PathBuf>,
+    /// One clip per embedded chapter, named after its title ({index} is the chapter number).
+    /// A video without chapters is skipped; if none has any, nothing is cut (exit 5).
+    #[arg(long, conflicts_with_all = ["start", "end", "duration", "list"])]
+    pub chapters: bool,
+    /// Only these chapters: 1-based numbers and ranges, like 2,4-6. Implies --chapters.
+    #[arg(long, value_name = "SEL", conflicts_with_all = ["start", "end", "duration", "list"])]
+    pub chapters_select: Option<String>,
+    /// Only the chapters with this title (exact, any case; repeatable). Implies --chapters.
+    #[arg(long, value_name = "TITLE", conflicts_with_all = ["start", "end", "duration", "list"])]
+    pub chapters_title: Vec<String>,
     /// Clip end (a time, or "end"). Defaults to the end of the video.
     #[arg(short = 'e', long, value_name = "TIME", conflicts_with = "duration", allow_hyphen_values = true)]
     pub end: Option<String>,

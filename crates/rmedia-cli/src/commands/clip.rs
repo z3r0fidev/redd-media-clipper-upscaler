@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
+use rmedia_core::cutlist::chapters::ChapterSelect;
 use rmedia_core::exec::{self, RunConfig};
 use rmedia_core::input::cliplist;
 use rmedia_core::plan::{self, Plan};
@@ -21,15 +22,28 @@ pub async fn run(cli: &Cli, args: &ClipArgs) -> u8 {
     }
 
     // Parse clips first: input errors never need the engine.
-    let clips = match &args.list {
-        Some(list) => match cliplist::load(&absolute(list)) {
-            Ok(clips) => clips,
-            Err(issues) => return out.issues(&issues),
-        },
-        None => match single_clip(args) {
-            Ok(c) => vec![c],
-            Err(msg) => return out.input_error(&msg),
-        },
+    let by_chapters = args.chapters || args.chapters_select.is_some() || !args.chapters_title.is_empty();
+    let cuts = if by_chapters {
+        let numbers = match args.chapters_select.as_deref().map(ChapterSelect::parse_numbers) {
+            None => Vec::new(),
+            Some(Ok(n)) => n,
+            Some(Err(msg)) => {
+                eprintln!("error: --chapters-select: {msg}");
+                return exit::USAGE;
+            }
+        };
+        CutSource::Chapters { select: ChapterSelect { numbers, titles: args.chapters_title.clone() } }
+    } else {
+        CutSource::Clips(match &args.list {
+            Some(list) => match cliplist::load(&absolute(list)) {
+                Ok(clips) => clips,
+                Err(issues) => return out.issues(&issues),
+            },
+            None => match single_clip(args) {
+                Ok(c) => vec![c],
+                Err(msg) => return out.input_error(&msg),
+            },
+        })
     };
     if !args.upscale && args.up.any() {
         let given = args.up.given();
@@ -94,7 +108,7 @@ pub async fn run(cli: &Cli, args: &ClipArgs) -> u8 {
             .iter()
             .map(|p| SourceRequest {
                 path: absolute(p),
-                cuts: CutSource::Clips(clips.clone()),
+                cuts: cuts.clone(),
                 start_timecode: None,
                 overrides: PartialOptions::default(),
                 origin: Origin::Cli,
@@ -130,7 +144,13 @@ pub async fn execute(
     }
     if plan.has_errors() {
         out.plan_issues(&plan);
-        return if plan.engine_errors_only() { exit::ENGINE } else { exit::INVALID_INPUT };
+        return if plan.engine_errors_only() {
+            exit::ENGINE
+        } else if plan.no_chapters_only() {
+            exit::NO_CHAPTERS
+        } else {
+            exit::INVALID_INPUT
+        };
     }
     if dry_run {
         out.plan(&plan);
