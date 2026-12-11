@@ -290,7 +290,7 @@ first and last frame of each output against the request. Story 2's scenarios 1â€
 
 ### Tests and fixtures for User Story 2 (write first)
 
-- [ ] T021 [P] [US2] Test first, then add the drop-frame arithmetic in
+- [X] T021 [P] [US2] Test first, then add the drop-frame arithmetic in
   `core/cutlist/timebase.rs`:
   - `Timecode::to_frame(nominal, drop)` and `frame_to_timecode(n, nominal, drop)`, following
     research R1's formulas;

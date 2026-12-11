@@ -162,6 +162,13 @@ impl Timecode {
         &self.text
     }
 
+    /// A timecode from its fields, written `HH:MM:SS:FF` (`;` before the frames when `drop`).
+    pub fn from_parts(hours: u8, minutes: u8, seconds: u8, frames: u16, drop: bool) -> Timecode {
+        let sep = if drop { ';' } else { ':' };
+        let text = format!("{hours:02}:{minutes:02}:{seconds:02}{sep}{frames:02}");
+        Timecode { hours, minutes, seconds, frames, drop, text }
+    }
+
     /// Parses timecode, or `None` when the text isn't timecode-shaped (four all-digit fields
     /// separated by `:` or `;`, or any `;`), so the caller falls back to the clock grammar.
     fn parse(input: &str, s: &str) -> Option<Result<Timecode, TimeError>> {
