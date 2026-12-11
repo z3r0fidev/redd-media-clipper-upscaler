@@ -564,6 +564,7 @@ impl Planner<'_> {
             on_exists: opts.on_exists,
             disposition,
             requested,
+            origin: origin.clone(),
             warnings,
             notices,
             smart,

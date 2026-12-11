@@ -57,6 +57,11 @@ expression: doc
       ],
       "id": 1,
       "mode": "accurate",
+      "origin": {
+        "file": "[DIR]/jobs.csv",
+        "kind": "line",
+        "line": 2
+      },
       "output": "[DIR]/clips/a_001_plain.mp4",
       "requested": {
         "end": 3.0,
@@ -133,6 +138,11 @@ expression: doc
       "cwd": "[DIR]/clips/.a_002_up_reddit-916.rmedia~[RUN]-2.d",
       "id": 2,
       "kind": "upscale",
+      "origin": {
+        "file": "[DIR]/jobs.csv",
+        "kind": "line",
+        "line": 3
+      },
       "output": "[DIR]/clips/a_002_up_reddit-916.mp4",
       "requested": {
         "end": 3.0,
@@ -243,6 +253,11 @@ expression: doc
           "message": "12 fps is shown as 8–9 cs frame delays (≈ 12.0 fps)"
         }
       ],
+      "origin": {
+        "file": "[DIR]/jobs.csv",
+        "kind": "line",
+        "line": 4
+      },
       "output": "[DIR]/gifs/a_003_gif_reddit-comment.gif",
       "pipeline": [
         [
@@ -412,6 +427,11 @@ expression: doc
       },
       "id": 4,
       "mode": "accurate",
+      "origin": {
+        "file": "[DIR]/jobs.csv",
+        "kind": "line",
+        "line": 5
+      },
       "output": "[DIR]/clips/a_004_fit.mp4",
       "pipeline": [
         [

@@ -3,6 +3,7 @@ import type { Disposition } from "./Disposition";
 import type { FitSummary } from "./FitSummary";
 import type { Notice } from "./Notice";
 import type { OnExists } from "./OnExists";
+import type { Origin } from "./Origin";
 import type { SmartSummary } from "./SmartSummary";
 import type { Span } from "./Span";
 
@@ -10,7 +11,12 @@ export type PlannedJob = { id: number, source: string, output: string, on_exists
 /**
  * The span of the source this job processes (user time base).
  */
-requested: Span, warnings: Array<string>, 
+requested: Span, 
+/**
+ * Where the clip came from (feature 006): the command line, a list line, a manifest path,
+ * a chapter or an EDL event.
+ */
+origin: Origin, warnings: Array<string>, 
 /**
  * The warnings that have a code, with it (empty for clip and upscale jobs).
  */

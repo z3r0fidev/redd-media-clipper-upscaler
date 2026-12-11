@@ -57,6 +57,11 @@ expression: doc
       ],
       "id": 1,
       "mode": "accurate",
+      "origin": {
+        "file": "[DIR]/clips.txt",
+        "kind": "line",
+        "line": 2
+      },
       "output": "[DIR]/out/in_001_seconds.mp4",
       "requested": {
         "end": 2.0,
@@ -118,6 +123,11 @@ expression: doc
       ],
       "id": 2,
       "mode": "accurate",
+      "origin": {
+        "file": "[DIR]/clips.txt",
+        "kind": "line",
+        "line": 3
+      },
       "output": "[DIR]/out/in_002_decimal_duration.mp4",
       "requested": {
         "end": 3.75,
@@ -179,6 +189,11 @@ expression: doc
       ],
       "id": 3,
       "mode": "accurate",
+      "origin": {
+        "file": "[DIR]/clips.txt",
+        "kind": "line",
+        "line": 4
+      },
       "output": "[DIR]/out/in_003_two_part.mp4",
       "requested": {
         "end": 5.5,
@@ -240,6 +255,11 @@ expression: doc
       ],
       "id": 4,
       "mode": "accurate",
+      "origin": {
+        "file": "[DIR]/clips.txt",
+        "kind": "line",
+        "line": 5
+      },
       "output": "[DIR]/out/in_004_three_part.mp4",
       "requested": {
         "end": 7.25,
@@ -301,6 +321,11 @@ expression: doc
       ],
       "id": 5,
       "mode": "accurate",
+      "origin": {
+        "file": "[DIR]/clips.txt",
+        "kind": "line",
+        "line": 6
+      },
       "output": "[DIR]/out/in_005_two_digit_fraction.mp4",
       "requested": {
         "end": 10.5,
@@ -362,6 +387,11 @@ expression: doc
       ],
       "id": 6,
       "mode": "accurate",
+      "origin": {
+        "file": "[DIR]/clips.txt",
+        "kind": "line",
+        "line": 7
+      },
       "output": "[DIR]/out/in_006_units.mp4",
       "requested": {
         "end": 11.5,
@@ -421,6 +451,11 @@ expression: doc
       ],
       "id": 7,
       "mode": "accurate",
+      "origin": {
+        "file": "[DIR]/clips.txt",
+        "kind": "line",
+        "line": 8
+      },
       "output": "[DIR]/out/in_007_units_duration.mp4",
       "requested": {
         "end": 60.0,
@@ -482,6 +517,11 @@ expression: doc
       ],
       "id": 8,
       "mode": "accurate",
+      "origin": {
+        "file": "[DIR]/clips.txt",
+        "kind": "line",
+        "line": 9
+      },
       "output": "[DIR]/out/in_008_to_end.mp4",
       "requested": {
         "end": 60.0,

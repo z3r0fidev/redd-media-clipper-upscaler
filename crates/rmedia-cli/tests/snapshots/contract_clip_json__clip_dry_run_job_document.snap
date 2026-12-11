@@ -46,6 +46,9 @@ expression: docs
         ],
         "id": 1,
         "mode": "fast",
+        "origin": {
+          "kind": "cli"
+        },
         "output": "[DIR]/out/in_001_00-00-03.000_00-00-07.000.mp4",
         "predicted": {
           "end": 7.0,

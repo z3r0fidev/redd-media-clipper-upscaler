@@ -454,6 +454,7 @@ fn job_doc(j: &PlannedJob) -> Value {
         "source": lossy(&j.source),
         "output": lossy(&j.output),
         "requested": j.requested,
+        "origin": j.origin,
         "warnings": j.warnings,
         "argv": display_args(&j.args()),
     });

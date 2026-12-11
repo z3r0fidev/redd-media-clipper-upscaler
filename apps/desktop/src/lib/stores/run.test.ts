@@ -13,6 +13,7 @@ const plan: Plan = {
     on_exists: "skip",
     disposition: id === 2 ? { status: "skip", reason: "exists" } : { status: "run" },
     requested: { start: 0, end: 1 },
+    origin: { kind: "gui" as const },
     warnings: [],
   })),
 };

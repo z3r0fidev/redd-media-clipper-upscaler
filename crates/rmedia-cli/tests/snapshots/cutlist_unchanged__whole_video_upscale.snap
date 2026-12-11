@@ -66,6 +66,9 @@ expression: doc
       "cwd": "[DIR]/upscaled/.a_reddit-916.rmedia~[RUN]-1.d",
       "id": 1,
       "kind": "upscale",
+      "origin": {
+        "kind": "cli"
+      },
       "output": "[DIR]/upscaled/a_reddit-916.mp4",
       "requested": {
         "end": 6.0,

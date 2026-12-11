@@ -125,6 +125,9 @@ pub struct PlannedJob {
     pub disposition: Disposition,
     /// The span of the source this job processes (user time base).
     pub requested: Span,
+    /// Where the clip came from (feature 006): the command line, a list line, a manifest path,
+    /// a chapter or an EDL event.
+    pub origin: crate::request::Origin,
     pub warnings: Vec<String>,
     /// The warnings that have a code, with it (empty for clip and upscale jobs).
     #[serde(skip_serializing_if = "Vec::is_empty")]

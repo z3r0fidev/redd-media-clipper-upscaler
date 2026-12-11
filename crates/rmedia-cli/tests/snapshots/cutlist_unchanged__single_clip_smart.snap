@@ -48,6 +48,9 @@ expression: doc
       "cwd": "[DIR]/out/.in_001_00-00-03.300_00-00-09.700.rmedia~[RUN]-1.d",
       "id": 1,
       "mode": "smart",
+      "origin": {
+        "kind": "cli"
+      },
       "output": "[DIR]/out/in_001_00-00-03.300_00-00-09.700.mp4",
       "pipeline": [
         [

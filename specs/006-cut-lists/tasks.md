@@ -159,7 +159,7 @@ user-visible change yet: every existing test passes, and T004's snapshots change
   `Origin::ListLine` and `Origin`'s `Display` need them: `CutListKind`, `display_safe` (which
   strips whole ANSI sequences) and the three `origin_fields` arms in `cli/render.rs`. The field
   is `list_kind`, because `kind` is the serde tag (contracts/json-output.md).
-- [ ] T010 Refactor step 3 of 3 (showing origins).
+- [X] T010 Refactor step 3 of 3 (showing origins).
   - Add `PlannedJob.origin`, set at its single construction site (`planner.rs` ~563).
   - In `cli/render.rs`, add `origin` (a tagged object) to `job_doc`, and give `origin_fields`
     the `chapter`, `edl_event` and `list_line` variants for issue origins (flattened, as today).

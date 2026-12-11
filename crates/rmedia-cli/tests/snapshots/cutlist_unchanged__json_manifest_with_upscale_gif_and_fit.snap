@@ -45,6 +45,11 @@ expression: doc
       ],
       "id": 1,
       "mode": "fast",
+      "origin": {
+        "file": "[DIR]/jobs.json",
+        "kind": "json_path",
+        "path": "videos[0].clips[0]"
+      },
       "output": "[DIR]/clips/a_001_plain.mp4",
       "predicted": {
         "end": 3.0,
@@ -125,6 +130,11 @@ expression: doc
       "cwd": "[DIR]/clips/.a_002_00-00-01.000_00-00-03.000_reddit-916.rmedia~[RUN]-2.d",
       "id": 2,
       "kind": "upscale",
+      "origin": {
+        "file": "[DIR]/jobs.json",
+        "kind": "json_path",
+        "path": "videos[0].clips[1]"
+      },
       "output": "[DIR]/clips/a_002_00-00-01.000_00-00-03.000_reddit-916.mp4",
       "requested": {
         "end": 3.0,
@@ -235,6 +245,11 @@ expression: doc
           "message": "12 fps is shown as 8–9 cs frame delays (≈ 12.0 fps)"
         }
       ],
+      "origin": {
+        "file": "[DIR]/jobs.json",
+        "kind": "json_path",
+        "path": "videos[0].clips[2]"
+      },
       "output": "[DIR]/gifs/a_003_00-00-02.000_00-00-04.500_reddit-comment.gif",
       "pipeline": [
         [
@@ -404,6 +419,11 @@ expression: doc
       },
       "id": 4,
       "mode": "accurate",
+      "origin": {
+        "file": "[DIR]/jobs.json",
+        "kind": "json_path",
+        "path": "videos[0].clips[3]"
+      },
       "output": "[DIR]/clips/a_004_00-00-00.500_00-00-05.000.mp4",
       "pipeline": [
         [
@@ -526,6 +546,11 @@ expression: doc
       ],
       "id": 5,
       "mode": "accurate",
+      "origin": {
+        "file": "[DIR]/jobs.json",
+        "kind": "json_path",
+        "path": "videos[1].clips[0]"
+      },
       "output": "[DIR]/clips/b_001_00-00-10.500_00-01-00.000.mp4",
       "requested": {
         "end": 60.0,

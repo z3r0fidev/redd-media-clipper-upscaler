@@ -82,6 +82,9 @@ expression: doc
           "message": "15 fps is shown as 6–7 cs frame delays (≈ 15.0 fps)"
         }
       ],
+      "origin": {
+        "kind": "cli"
+      },
       "output": "[DIR]/gifs/a_reddit-post.gif",
       "pipeline": [
         [
