@@ -310,7 +310,7 @@ first and last frame of each output against the request. Story 2's scenarios 1â€
   - `kit::read_frame_numbers(path)`, which decodes the bars per frame through `crop` +
     `signalstats` with the threshold at mid-grey, so the marker survives a re-encode. Unit-test
     it on the fixtures themselves (frame k reads k).
-- [ ] T023 [P] [US2] Test first, then add `smart::keyframes::frame_times_until(tools, media, n,
+- [X] T023 [P] [US2] Test first, then add `smart::keyframes::frame_times_until(tools, media, n,
   cancel)` in `core/smart/keyframes.rs`:
   - it reads packets in chunks from 0, only until `n + 1` presentation times are known (reusing
     `parse_packets` and the chunk loop), and returns them sorted;

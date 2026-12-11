@@ -110,3 +110,54 @@ async fn chunked_reads_find_every_keyframe_once() {
         assert!(!chunked.truncated);
     }
 }
+
+/// T023: frame times come from the packets (sorted presentation times), only as far as asked.
+#[tokio::test(flavor = "multi_thread")]
+async fn frame_times_match_the_sorted_packet_times() {
+    rmedia_testkit::require_engine!("libx264");
+    let (tools, _) = engine();
+    let src = fixture(Fixture::VfrMp4);
+    let media = probe::probe(&tools, &src, &CancellationToken::new()).await.unwrap();
+    let out = std::process::Command::new(rmedia_testkit::ffprobe())
+        .args(["-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time", "-of", "csv=p=0"])
+        .arg(&src)
+        .output()
+        .unwrap();
+    let zero = media.zero_point();
+    let mut want: Vec<_> = String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|l| l.trim().trim_end_matches(',').parse::<f64>().ok())
+        .map(|s| rmedia_core::Ts::from_secs_f64(s) - zero)
+        .collect();
+    want.sort();
+    assert!(want.len() > 100, "{}", want.len());
+
+    // Short chunks, so the read crosses several chunk boundaries.
+    let chunk = rmedia_core::Ts::from_secs_f64(3.0);
+    for n in [0u64, 1, 57, want.len() as u64 - 1] {
+        let got = keyframes::frame_times_in_chunks(&tools, &media, n, chunk, &CancellationToken::new())
+            .await
+            .unwrap();
+        assert!(got.len() as u64 > n, "n {n}: {} times", got.len());
+        assert_eq!(got[..=n as usize], want[..=n as usize], "n {n}");
+    }
+    assert_eq!(want[0], rmedia_core::Ts::ZERO, "frame 0 is time 0");
+    // Past the last frame: every frame, and no more.
+    let all =
+        keyframes::frame_times_until(&tools, &media, 1_000_000, &CancellationToken::new()).await.unwrap();
+    assert_eq!(all, want);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn frame_times_stop_when_cancelled() {
+    rmedia_testkit::require_engine!("libx264");
+    let (tools, _) = engine();
+    let src = fixture(Fixture::VfrMp4);
+    let media = probe::probe(&tools, &src, &CancellationToken::new()).await.unwrap();
+    let cancel = CancellationToken::new();
+    cancel.cancel();
+    let t = std::time::Instant::now();
+    let e = keyframes::frame_times_until(&tools, &media, 1_000_000, &cancel).await.unwrap_err();
+    assert!(t.elapsed().as_secs_f64() < 2.0);
+    assert_eq!(e.code(), "CANCELLED", "{e}");
+}

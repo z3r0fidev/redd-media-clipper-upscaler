@@ -263,6 +263,90 @@ pub async fn keyframes_in_chunks(
     Ok(index)
 }
 
+/// [`frame_times_until`] reads this much of the file per ffprobe call.
+const FRAME_TIMES_CHUNK: Ts = Ts::from_micros(60_000_000);
+
+/// The presentation times (user time, sorted) of the first video stream's frames, read from the
+/// start until frame `n` (0-based) is known: at least `n + 1` times, or every frame when the file
+/// has fewer (research R3). Reads packets in chunks, without decoding; cancellable.
+pub async fn frame_times_until(
+    tools: &Tools,
+    media: &MediaInfo,
+    n: u64,
+    cancel: &CancellationToken,
+) -> Result<Vec<Ts>> {
+    frame_times_in_chunks(tools, media, n, FRAME_TIMES_CHUNK, cancel).await
+}
+
+/// [`frame_times_until`] with a chosen chunk length (tests use short chunks on short fixtures).
+#[doc(hidden)]
+pub async fn frame_times_in_chunks(
+    tools: &Tools,
+    media: &MediaInfo,
+    n: u64,
+    chunk: Ts,
+    cancel: &CancellationToken,
+) -> Result<Vec<Ts>> {
+    let Some(video) = media.first_video() else {
+        return Err(Error::InvalidInput("the file has no video stream".into()));
+    };
+    let zero = media.zero_point();
+    let end = media.duration.map(|d| d + media.start_time);
+    let mut times = std::collections::BTreeSet::new();
+    let mut from = zero;
+    loop {
+        if cancel.is_cancelled() {
+            return Err(Error::Cancelled);
+        }
+        let to = from + chunk;
+        // Every chunk after the first seeks a little early (as the whole-file index does); the
+        // set drops the packets read twice.
+        let interval = match from > zero {
+            true => format!("{}%{}", from.saturating_sub(OVERLAP).ffmpeg(), to.ffmpeg()),
+            false => format!("%{}", to.ffmpeg()),
+        };
+        let args: Vec<OsString> = vec![
+            "-v".into(),
+            "error".into(),
+            "-protocol_whitelist".into(),
+            INPUT_PROTOCOLS.into(),
+            "-select_streams".into(),
+            format!("{}", video.index).into(),
+            "-read_intervals".into(),
+            interval.into(),
+            "-show_entries".into(),
+            "packet=pts_time,dts_time,flags".into(),
+            "-of".into(),
+            "csv=p=0".into(),
+            file_arg(&media.path),
+        ];
+        let run = run_capture(&tools.ffprobe.path, &args, cancel);
+        let out = tokio::time::timeout(CALL_TIMEOUT, run).await.unwrap_or_else(|_| {
+            Err(Error::ProbeFailed { path: media.path.clone(), message: "ffprobe timed out".into() })
+        })?;
+        if !out.status.success() {
+            return Err(Error::ProbeFailed {
+                path: media.path.clone(),
+                message: "ffprobe could not read the packets".into(),
+            });
+        }
+        let raw = parse_packets(&String::from_utf8_lossy(&out.stdout));
+        let past_end = raw.iter().all(|p| p.pts.or(p.dts).is_none_or(|t| t < from));
+        times.extend(raw.iter().filter_map(|p| p.pts).filter(|&t| t >= zero).map(|t| t - zero));
+        // Every frame shown before `to` has been read (a packet is decoded before it is shown).
+        let known = times.range(..to - zero).count() as u64;
+        let at_end = past_end || end.is_some_and(|e| to >= e);
+        if known > n || at_end {
+            let mut v: Vec<Ts> = times.into_iter().collect();
+            if !at_end {
+                v.retain(|&t| t < to - zero);
+            }
+            return Ok(v);
+        }
+        from = to;
+    }
+}
+
 /// Joins two chunks' keyframes. A read starts at the keyframe before its start, so the chunks
 /// share one keyframe; only the later chunk sees that keyframe's whole GOP, so a keyframe is
 /// clean only if every chunk that saw it found it clean.
