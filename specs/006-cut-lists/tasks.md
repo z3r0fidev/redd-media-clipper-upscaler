@@ -166,7 +166,7 @@ user-visible change yet: every existing test passes, and T004's snapshots change
   - Run `cargo xtask gen-bindings` and commit the bindings, so CI's stale-bindings check stays
     green. Run `npm run check` in `apps/desktop`.
   - All tests pass. Accept the T004 snapshot change that only adds `origin`.
-- [ ] T011 Add the codes and the shared types:
+- [X] T011 Add the codes and the shared types:
   - in `core/error.rs`, `IssueCode::NoChapters` and `SkipCode` (`EMPTY_CHAPTER`,
     `NOT_SELECTED`, `EDL_AUDIO_ONLY`, `EDL_TRANSITION_OUTGOING`, `EDL_ZERO_LENGTH`, `EDL_KEY`,
     `EDL_SPEED_CHANGE`, `EDL_GENERATOR`, `EDL_OTHER_SOURCE`), each with `as_str` and

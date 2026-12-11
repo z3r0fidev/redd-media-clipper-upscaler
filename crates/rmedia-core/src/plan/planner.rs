@@ -9,6 +9,8 @@ pub(super) struct Planner<'a> {
     pub(super) run_id: String,
     pub(super) jobs: Vec<PlannedJob>,
     pub(super) issues: Vec<Issue>,
+    /// Reports of the sources cut by chapters or a cut list (feature 006).
+    pub(super) cut_lists: Vec<crate::cutlist::CutListReport>,
     /// Outputs already assigned in this plan (normalized keys).
     pub(super) claimed: HashSet<std::ffi::OsString>,
     /// Canonical source paths (normalized keys); outputs may never equal one.

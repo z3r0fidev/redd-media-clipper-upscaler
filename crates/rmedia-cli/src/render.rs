@@ -52,6 +52,7 @@ impl Output {
             issues: issues.to_vec(),
             cancelled: false,
             smart: None,
+            cut_lists: Vec::new(),
         };
         self.plan_issues(&plan);
         exit::INVALID_INPUT

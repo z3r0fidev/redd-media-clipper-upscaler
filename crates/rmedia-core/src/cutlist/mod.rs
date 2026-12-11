@@ -8,7 +8,13 @@ pub mod losslesscut;
 pub mod timebase;
 pub mod youtube;
 
+use std::path::PathBuf;
+
 use serde::{Deserialize, Serialize};
+
+use crate::error::SkipCode;
+use crate::request::Origin;
+use crate::time::TimeRef;
 
 /// The kind of a cut-list file (FR-011). Embedded chapters aren't a file kind
 /// (`CutSource::Chapters`).
@@ -40,6 +46,113 @@ impl CutListKind {
             CutListKind::LosslessCutFrames => "losslesscut-frames",
         }
     }
+}
+
+/// A parsed and checked cut list (data-model.md › CutList). Parsing finishes before anything
+/// runs (FR-012); times are resolved against each source when planned.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CutList {
+    pub kind: CutListKind,
+    pub file: PathBuf,
+    /// An EDL's `TITLE:`.
+    pub title: Option<String>,
+    pub entries: Vec<CutEntry>,
+    pub skipped: Vec<SkippedEntry>,
+    /// An EDL's frame-code mode, as its first `FCM:` line says.
+    pub fcm: Option<Fcm>,
+    /// Notes for the dry run (ignored columns, rate mismatches).
+    pub notes: Vec<String>,
+}
+
+/// One clip of a cut list, before its times are resolved against a source.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CutEntry {
+    pub start: TimeRef,
+    pub end: EntryEnd,
+    pub name: Option<String>,
+    pub origin: Origin,
+    pub note: Option<EntryNote>,
+}
+
+/// How a cut-list entry ends.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EntryEnd {
+    At(TimeRef),
+    Duration(TimeRef),
+    /// YouTube: the next entry's start (filled in while parsing; the last becomes `EndOfMedia`).
+    NextStart,
+    EndOfMedia,
+}
+
+/// Something about an entry the dry run shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub enum EntryNote {
+    /// The EDL event is the incoming side of a dissolve (`D`), cut over its full range
+    /// (Clarification 3).
+    Dissolve { frames: u32 },
+    /// The incoming side of a wipe (`W…`).
+    Wipe { frames: u32 },
+}
+
+/// An entry that gives no clip, with why.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct SkippedEntry {
+    pub origin: Origin,
+    pub code: SkipCode,
+    pub message: String,
+}
+
+impl SkippedEntry {
+    pub fn new(origin: Origin, code: SkipCode) -> Self {
+        SkippedEntry { origin, code, message: code.message().to_owned() }
+    }
+}
+
+/// An EDL's frame-code mode (`FCM: DROP FRAME` / `FCM: NON-DROP FRAME`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub enum Fcm {
+    Drop,
+    NonDrop,
+}
+
+/// One cut-list source of a plan, for the dry run (contracts/json-output.md › `cut_lists[]`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct CutListReport {
+    #[serde(serialize_with = "crate::pathser::path")]
+    pub source: PathBuf,
+    /// `chapters`, or the file's kind (`clips`, `youtube`, `edl`, `losslesscut`,
+    /// `losslesscut-frames`).
+    pub kind: String,
+    #[serde(skip_serializing_if = "Option::is_none", serialize_with = "crate::pathser::opt_path")]
+    #[cfg_attr(feature = "ts", ts(optional, type = "string"))]
+    pub file: Option<PathBuf>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub title: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub fcm: Option<Fcm>,
+    /// The start timecode used, as written (`--start-timecode`, then the tag).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub start_timecode: Option<String>,
+    /// The rate timecode and frames resolve with, as `num/den`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub frame_rate: Option<String>,
+    pub vfr: bool,
+    /// Clips planned from this source.
+    pub clips: usize,
+    pub skipped: Vec<SkippedEntry>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "ts", ts(as = "Option<Vec<String>>", optional))]
+    pub notes: Vec<String>,
 }
 
 /// Text from a file (a chapter title, a clip name) made safe to print: ANSI escape sequences

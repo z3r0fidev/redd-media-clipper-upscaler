@@ -413,6 +413,10 @@ pub struct Plan {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub smart: Option<SmartTotals>,
+    /// One report per source cut by chapters or a cut list (feature 006); absent otherwise.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "ts", ts(as = "Option<Vec<crate::cutlist::CutListReport>>", optional))]
+    pub cut_lists: Vec<crate::cutlist::CutListReport>,
 }
 
 impl Plan {
@@ -424,6 +428,13 @@ impl Plan {
     pub fn engine_errors_only(&self) -> bool {
         let mut errors = self.issues.iter().filter(|i| i.severity == Severity::Error).peekable();
         errors.peek().is_some() && errors.all(|i| i.code == IssueCode::EngineMissing)
+    }
+
+    /// True when the only errors are videos without chapters (exit code 5, research R6): they
+    /// are errors only when nothing at all was planned.
+    pub fn no_chapters_only(&self) -> bool {
+        let mut errors = self.issues.iter().filter(|i| i.severity == Severity::Error).peekable();
+        errors.peek().is_some() && errors.all(|i| i.code == IssueCode::NoChapters)
     }
 }
 
@@ -452,4 +463,43 @@ pub fn space_needs(jobs: &[PlannedJob]) -> std::collections::BTreeMap<PathBuf, u
         }
     }
     needs
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::request::Origin;
+
+    fn issue(severity: Severity, code: IssueCode) -> Issue {
+        Issue { severity, code, origin: Origin::Cli, message: String::new(), detail: None }
+    }
+
+    fn plan(issues: Vec<Issue>) -> Plan {
+        Plan {
+            run_id: String::new(),
+            jobs: Vec::new(),
+            issues,
+            cancelled: false,
+            smart: None,
+            cut_lists: Vec::new(),
+        }
+    }
+
+    /// Exit 5 only when every error is a missing-chapters error (research R6).
+    #[test]
+    fn no_chapters_only_needs_errors_that_are_all_no_chapters() {
+        use IssueCode::{InvalidInput, NoChapters};
+        use Severity::{Error, Warning};
+        assert!(!plan(vec![]).no_chapters_only());
+        assert!(!plan(vec![issue(Warning, NoChapters)]).no_chapters_only(), "a warning isn't an error");
+        assert!(plan(vec![issue(Error, NoChapters), issue(Error, NoChapters)]).no_chapters_only());
+        assert!(!plan(vec![issue(Error, NoChapters), issue(Error, InvalidInput)]).no_chapters_only());
+        assert!(plan(vec![issue(Error, NoChapters), issue(Warning, InvalidInput)]).no_chapters_only());
+    }
+
+    #[test]
+    fn cut_lists_are_left_out_of_json_when_empty() {
+        let v = serde_json::to_value(plan(vec![])).unwrap();
+        assert!(v.get("cut_lists").is_none(), "{v}");
+    }
 }

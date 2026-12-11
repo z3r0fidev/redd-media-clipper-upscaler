@@ -85,6 +85,7 @@ pub async fn plan_with_targets(
         run_id: new_run_id(),
         jobs: Vec::new(),
         issues: Vec::new(),
+        cut_lists: Vec::new(),
         claimed: HashSet::new(),
         sources: HashSet::new(),
         probes: HashMap::new(),
@@ -106,6 +107,7 @@ pub async fn plan_with_targets(
         jobs: planner.jobs,
         issues: planner.issues,
         cancelled: cancel.is_cancelled(),
+        cut_lists: planner.cut_lists,
     }
 }
 

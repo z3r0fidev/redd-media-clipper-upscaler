@@ -96,6 +96,72 @@ pub enum IssueCode {
     FitTrimmed,
     /// A fit job stayed over its cap after the last retry (005).
     FitFailed,
+    /// Chapters were asked for and the video has none (006). A warning per source; an error
+    /// (exit 5) when nothing was planned (research R6).
+    NoChapters,
+}
+
+/// Why an entry of a cut list (or a chapter) gives no clip (feature 006, data-model.md ›
+/// SkipCode). Stable `SCREAMING_SNAKE_CASE` strings in JSON.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub enum SkipCode {
+    /// A chapter or entry with no length after resolving.
+    EmptyChapter,
+    /// A chapter left out by `--chapters-select`/`--chapters-title`.
+    NotSelected,
+    /// An EDL event on audio tracks only.
+    EdlAudioOnly,
+    /// The zero-length outgoing line of a dissolve or wipe.
+    EdlTransitionOutgoing,
+    /// Any other EDL event whose source in equals its source out.
+    EdlZeroLength,
+    /// A key event (`K`, `KB`, `KO`).
+    EdlKey,
+    /// An event with an `M2` retime.
+    EdlSpeedChange,
+    /// Black or bars (`BL`, `BLACK`, `BARS`).
+    EdlGenerator,
+    /// An event whose clip or reel isn't this video's.
+    EdlOtherSource,
+}
+
+impl SkipCode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            SkipCode::EmptyChapter => "EMPTY_CHAPTER",
+            SkipCode::NotSelected => "NOT_SELECTED",
+            SkipCode::EdlAudioOnly => "EDL_AUDIO_ONLY",
+            SkipCode::EdlTransitionOutgoing => "EDL_TRANSITION_OUTGOING",
+            SkipCode::EdlZeroLength => "EDL_ZERO_LENGTH",
+            SkipCode::EdlKey => "EDL_KEY",
+            SkipCode::EdlSpeedChange => "EDL_SPEED_CHANGE",
+            SkipCode::EdlGenerator => "EDL_GENERATOR",
+            SkipCode::EdlOtherSource => "EDL_OTHER_SOURCE",
+        }
+    }
+
+    /// The default message shown with the code.
+    pub fn message(self) -> &'static str {
+        match self {
+            SkipCode::EmptyChapter => "has no length",
+            SkipCode::NotSelected => "not selected",
+            SkipCode::EdlAudioOnly => "audio only",
+            SkipCode::EdlTransitionOutgoing => "the outgoing side of a dissolve or wipe has no length",
+            SkipCode::EdlZeroLength => "has no length",
+            SkipCode::EdlKey => "a key (superimposition), not a cut",
+            SkipCode::EdlSpeedChange => "a speed change (M2), which rmedia doesn't apply",
+            SkipCode::EdlGenerator => "black or bars, not footage",
+            SkipCode::EdlOtherSource => "from another source",
+        }
+    }
+}
+
+impl std::fmt::Display for SkipCode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
 }
 
 impl IssueCode {
@@ -129,6 +195,7 @@ impl IssueCode {
             IssueCode::FitLowered => "FIT_LOWERED",
             IssueCode::FitTrimmed => "FIT_TRIMMED",
             IssueCode::FitFailed => "FIT_FAILED",
+            IssueCode::NoChapters => "NO_CHAPTERS",
         }
     }
 }
@@ -332,6 +399,29 @@ mod tests {
         ] {
             assert_eq!(code.as_str(), name);
             assert_eq!(serde_json::to_value(code).unwrap(), name);
+        }
+    }
+
+    /// Feature 006's codes (data-model.md › SkipCode; contracts/json-output.md).
+    #[test]
+    fn cut_list_codes_serialize_as_their_names() {
+        use super::SkipCode;
+        assert_eq!(IssueCode::NoChapters.as_str(), "NO_CHAPTERS");
+        assert_eq!(serde_json::to_value(IssueCode::NoChapters).unwrap(), "NO_CHAPTERS");
+        for (code, name) in [
+            (SkipCode::EmptyChapter, "EMPTY_CHAPTER"),
+            (SkipCode::NotSelected, "NOT_SELECTED"),
+            (SkipCode::EdlAudioOnly, "EDL_AUDIO_ONLY"),
+            (SkipCode::EdlTransitionOutgoing, "EDL_TRANSITION_OUTGOING"),
+            (SkipCode::EdlZeroLength, "EDL_ZERO_LENGTH"),
+            (SkipCode::EdlKey, "EDL_KEY"),
+            (SkipCode::EdlSpeedChange, "EDL_SPEED_CHANGE"),
+            (SkipCode::EdlGenerator, "EDL_GENERATOR"),
+            (SkipCode::EdlOtherSource, "EDL_OTHER_SOURCE"),
+        ] {
+            assert_eq!(code.as_str(), name);
+            assert_eq!(serde_json::to_value(code).unwrap(), name);
+            assert!(!code.message().is_empty());
         }
     }
 
