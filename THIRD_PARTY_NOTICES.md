@@ -43256,7 +43256,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### serde 1.0.229
+### serde 1.0.230
 
 License: MIT OR Apache-2.0
 
@@ -43674,7 +43674,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### serde_core 1.0.229
+### serde_core 1.0.230
 
 License: MIT OR Apache-2.0
 
@@ -43883,7 +43883,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### serde_derive 1.0.229
+### serde_derive 1.0.230
 
 License: MIT OR Apache-2.0
 
@@ -44301,7 +44301,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### serde_json 1.0.154
+### serde_json 1.0.157
 
 License: MIT OR Apache-2.0
 
