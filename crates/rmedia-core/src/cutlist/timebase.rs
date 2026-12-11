@@ -1,7 +1,227 @@
 //! Resolving timecode and frame numbers against one source: frame rate, drop-frame arithmetic,
 //! start timecode and variable-frame-rate frame times (research R1–R3).
 
-use crate::time::Timecode;
+use crate::probe::MediaInfo;
+use crate::request::StartTimecode;
+use crate::time::{TimeRef, Timecode, Ts};
+
+/// What a source contributes to resolving timecode and frame numbers (data-model.md › TimeBase).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TimeBase {
+    /// The frame rate (num, den); `None` without a video stream.
+    pub rate: Option<(u32, u32)>,
+    /// Timecode frames per second: the rate rounded (30 for 29.97).
+    pub nominal: Option<u32>,
+    /// The rate is 29.97 or 59.94, where drop-frame timecode exists.
+    pub drop_allowed: bool,
+    /// The start timecode in effect (`--start-timecode`, else the file's tag), or why the tag
+    /// can't be used; an error only when a timecode is resolved (research R2).
+    pub start: Result<Option<Timecode>, String>,
+    /// Frame numbers need the real frame times ([`crate::smart::keyframes::frame_times_until`]).
+    pub vfr: bool,
+}
+
+/// A time resolved against a source: the exact start of the frame, rounded down to the
+/// microsecond, with the frame number and the text as written when it wasn't a clock time.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResolvedTime {
+    pub at: Ts,
+    pub frame: Option<u64>,
+    pub written: Option<String>,
+}
+
+/// Why a timecode or frame number has no time in a source.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResolveError(pub String);
+
+impl std::fmt::Display for ResolveError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for ResolveError {}
+
+/// Rates that timecode treats specially, snapped to when a stored rate is within 0.05% of them
+/// (containers store 29.97 as rounded time bases; 30/1 is 0.1% away and stays 30).
+const SNAP: [(u32, u32); 3] = [(24000, 1001), (30000, 1001), (60000, 1001)];
+
+fn snap(rate: (u32, u32)) -> (u32, u32) {
+    let r = f64::from(rate.0) / f64::from(rate.1);
+    SNAP.into_iter()
+        .find(|&(n, d)| {
+            let s = f64::from(n) / f64::from(d);
+            (r / s - 1.0).abs() < 0.0005
+        })
+        .unwrap_or(rate)
+}
+
+fn reduce(rate: Option<(u32, u32)>) -> Option<(u32, u32)> {
+    rate.filter(|&(n, d)| n > 0 && d > 0)
+}
+
+impl TimeBase {
+    /// A time base from its parts (the rate snapped as research R1 says).
+    pub fn new(rate: Option<(u32, u32)>, vfr: bool, start: Result<Option<Timecode>, String>) -> TimeBase {
+        let rate = reduce(rate).map(snap);
+        let nominal = rate.map(|(n, d)| ((f64::from(n) / f64::from(d)).round() as u32).max(1));
+        let drop_allowed = matches!(rate, Some((30000, 1001) | (60000, 1001)));
+        TimeBase { rate, nominal, drop_allowed, start, vfr }
+    }
+
+    /// The time base of a probed source. The rate is `r_frame_rate` when it matches the average
+    /// within 0.1% (constant frame rate), otherwise the average. `start` overrides the file's tag.
+    pub fn from_probe(media: &MediaInfo, start: Option<&StartTimecode>) -> TimeBase {
+        let video = media.first_video();
+        let rate = video.and_then(|v| {
+            let (base, avg) = (reduce(v.r_frame_rate), reduce(v.frame_rate));
+            match (base, avg) {
+                (Some(b), Some(a)) => {
+                    let ratio = (f64::from(b.0) * f64::from(a.1)) / (f64::from(b.1) * f64::from(a.0));
+                    Some(if (ratio - 1.0).abs() <= 0.001 { b } else { a })
+                }
+                (b, a) => a.or(b),
+            }
+        });
+        let start = match start {
+            Some(StartTimecode::Tc(t)) => Ok(Some(t.clone())),
+            Some(StartTimecode::Ignore) => Ok(None),
+            None => match media.timecode_tag.as_deref().map(str::trim) {
+                None | Some("") => Ok(None),
+                Some(tag) => match TimeRef::parse(tag) {
+                    Ok(TimeRef::Timecode(t)) => Ok(Some(t)),
+                    _ => Err(format!(
+                        "the video's start timecode \"{}\" isn't valid timecode; use --start-timecode to set one, or none",
+                        crate::cutlist::display_safe(tag)
+                    )),
+                },
+            },
+        };
+        TimeBase::new(rate, video.is_some_and(|v| v.is_vfr()), start)
+    }
+
+    fn rate(&self) -> Result<((u32, u32), u32), ResolveError> {
+        match (self.rate, self.nominal) {
+            (Some(r), Some(n)) => Ok((r, n)),
+            _ => Err(ResolveError(
+                "the file has no video stream, so timecode and frame numbers have no frames to count".into(),
+            )),
+        }
+    }
+
+    /// The start of frame `n` at a constant rate, rounded down to the microsecond.
+    pub fn frame_time(&self, n: u64) -> Result<Ts, ResolveError> {
+        let ((num, den), _) = self.rate()?;
+        let us = i128::from(n) * i128::from(den) * 1_000_000 / i128::from(num);
+        i64::try_from(us).map(Ts::from_micros).map_err(|_| ResolveError(format!("frame {n} is too far in")))
+    }
+
+    /// The frame count a timecode names, as a position (`position`: the start timecode is
+    /// subtracted) or as a length.
+    fn timecode_frames(&self, tc: &Timecode, position: bool) -> Result<u64, ResolveError> {
+        let (_, nominal) = self.rate()?;
+        let at = |t: &Timecode| -> Result<u64, ResolveError> {
+            if t.drop && !self.drop_allowed {
+                return Err(ResolveError(TimecodeError::NoDropFrame { nominal }.to_string()));
+            }
+            t.to_frame(nominal).map_err(|e| ResolveError(format!("{t}: {e}")))
+        };
+        let n = at(tc)?;
+        if !position {
+            return Ok(n);
+        }
+        let start = match &self.start {
+            Ok(None) => return Ok(n),
+            Ok(Some(s)) => s,
+            Err(why) => return Err(ResolveError(why.clone())),
+        };
+        let s = at(start).map_err(|e| ResolveError(format!("the start timecode {start}: {e}")))?;
+        n.checked_sub(s).ok_or_else(|| {
+            ResolveError(format!("{tc} is before the video's start timecode {start} (use --start-timecode none to count from 00:00:00:00)"))
+        })
+    }
+
+    /// The time of frame `n`: from the rate, or from `frame_times` (variable frame rate).
+    fn time_of_frame(&self, n: u64, frame_times: Option<&[Ts]>) -> Result<Ts, ResolveError> {
+        match frame_times.filter(|_| self.vfr) {
+            Some(times) => times.get(n as usize).copied().ok_or_else(|| {
+                ResolveError(format!(
+                    "frame {n}f is past the last frame of the video ({} frames)",
+                    times.len()
+                ))
+            }),
+            None => self.frame_time(n),
+        }
+    }
+
+    /// The frame number a reference names, if it names one (a timecode or `Nf` position).
+    pub fn frame_of(&self, r: &TimeRef) -> Result<Option<u64>, ResolveError> {
+        match r {
+            TimeRef::Clock(_) => Ok(None),
+            TimeRef::Frame(n) => self.rate().map(|_| Some(*n)),
+            TimeRef::Timecode(tc) => self.timecode_frames(tc, true).map(Some),
+        }
+    }
+
+    /// Resolves a position. `frame_times` holds the real frame times of a VFR source, read far
+    /// enough for every frame this source's references name.
+    pub fn resolve(&self, r: &TimeRef, frame_times: Option<&[Ts]>) -> Result<ResolvedTime, ResolveError> {
+        match r {
+            TimeRef::Clock(t) => Ok(ResolvedTime { at: *t, frame: None, written: None }),
+            _ => {
+                let n = self.frame_of(r)?.expect("a frame reference");
+                let at = match r {
+                    // Timecode counts nominal frames at the stream's rate, even when VFR (R3).
+                    TimeRef::Timecode(_) => self.frame_time(n)?,
+                    _ => self.time_of_frame(n, frame_times)?,
+                };
+                Ok(ResolvedTime { at, frame: Some(n), written: r.written() })
+            }
+        }
+    }
+
+    /// Resolves a length that starts at `start`. Timecode and frames count frames (the start
+    /// timecode is not subtracted); the result is the end position.
+    pub fn resolve_length(
+        &self,
+        r: &TimeRef,
+        start: &ResolvedTime,
+        frame_times: Option<&[Ts]>,
+    ) -> Result<ResolvedTime, ResolveError> {
+        let frames = match r {
+            TimeRef::Clock(d) => return Ok(ResolvedTime { at: start.at + *d, frame: None, written: None }),
+            TimeRef::Frame(n) => {
+                self.rate()?;
+                *n
+            }
+            TimeRef::Timecode(tc) => self.timecode_frames(tc, false)?,
+        };
+        let written = r.written().map(|w| format!("+{w}"));
+        // The start's frame: as written, or the first frame at or after a clock-time start.
+        let first = match (start.frame, frame_times.filter(|_| self.vfr)) {
+            (Some(k), _) => Some(k),
+            (None, Some(times)) => Some(times.partition_point(|&t| t < start.at) as u64),
+            (None, None) => None,
+        };
+        let at = match first {
+            Some(k) if self.vfr || start.frame.is_some() => {
+                let end =
+                    k.checked_add(frames).ok_or_else(|| ResolveError("the length is too long".into()))?;
+                match r {
+                    TimeRef::Timecode(_) => self.frame_time(end)?,
+                    _ => self.time_of_frame(end, frame_times)?,
+                }
+            }
+            _ => start.at + self.frame_time(frames)?,
+        };
+        Ok(ResolvedTime { at, frame: first.map(|k| k + frames), written })
+    }
+
+    /// The start timecode as written, for reports.
+    pub fn start_written(&self) -> Option<String> {
+        self.start.as_ref().ok().and_then(|s| s.as_ref()).map(|t| t.to_string())
+    }
+}
 
 /// Frame labels dropped each minute (except every tenth) by drop-frame timecode at `nominal`
 /// frames per second: 2 at 30, 4 at 60. `None` where drop-frame doesn't exist.
@@ -97,7 +317,6 @@ pub fn frame_to_timecode(n: u64, nominal: u32, drop: bool) -> Timecode {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::time::TimeRef;
 
     fn tc(text: &str) -> Timecode {
         match TimeRef::parse(text).unwrap() {
@@ -203,5 +422,120 @@ mod tests {
     fn skipped_label_message_names_the_frames() {
         let e = tc("00:01:00;00").to_frame(30).unwrap_err();
         assert!(e.to_string().contains("00 to 01"), "{e}");
+    }
+
+    fn tb(rate: (u32, u32), start: Option<&str>) -> TimeBase {
+        TimeBase::new(Some(rate), false, Ok(start.map(tc)))
+    }
+
+    fn at(base: &TimeBase, text: &str) -> Result<ResolvedTime, ResolveError> {
+        base.resolve(&TimeRef::parse(text).unwrap(), None)
+    }
+
+    /// T024's cases (data-model.md › TimeBase).
+    #[test]
+    fn resolves_timecode_and_frames() {
+        let r = at(&tb((25, 1), None), "00:00:10:12").unwrap();
+        assert_eq!(
+            (r.frame, r.at, r.written.as_deref()),
+            (Some(262), Ts::from_micros(10_480_000), Some("00:00:10:12"))
+        );
+        let r = at(&tb((30000, 1001), None), "00:01:00;02").unwrap();
+        assert_eq!(r.frame, Some(1800));
+        assert_eq!(r.at, Ts::from_micros(60_060_000));
+        let r = at(&tb((25, 1), None), "262f").unwrap();
+        assert_eq!(
+            (r.frame, r.at, r.written.as_deref()),
+            (Some(262), Ts::from_micros(10_480_000), Some("262f"))
+        );
+        let r = at(&tb((25, 1), None), "1:30.5").unwrap();
+        assert_eq!((r.frame, r.written), (None, None), "clock times pass through");
+    }
+
+    #[test]
+    fn the_start_timecode_is_subtracted_from_positions() {
+        let base = tb((25, 1), Some("01:00:00:00"));
+        assert_eq!(at(&base, "01:00:10:00").unwrap().at, Ts::from_micros(10_000_000));
+        let e = at(&base, "00:59:59:24").unwrap_err();
+        assert!(e.0.contains("before the video's start timecode 01:00:00:00"), "{e}");
+        // Frame numbers don't count from the start timecode.
+        assert_eq!(at(&base, "250f").unwrap().at, Ts::from_micros(10_000_000));
+        // An override of `none` ignores the tag.
+        let none = TimeBase::new(Some((25, 1)), false, Ok(None));
+        assert_eq!(at(&none, "00:00:10:00").unwrap().at, Ts::from_micros(10_000_000));
+    }
+
+    #[test]
+    fn drop_frame_at_25_fps_is_an_error() {
+        let e = at(&tb((25, 1), None), "00:00:10;00").unwrap_err();
+        assert!(e.0.contains("29.97"), "{e}");
+    }
+
+    #[test]
+    fn an_invalid_tag_is_an_error_only_when_timecode_is_used() {
+        let base = TimeBase::new(Some((25, 1)), false, Err("bad tag".into()));
+        assert_eq!(at(&base, "00:00:01:00").unwrap_err().0, "bad tag");
+        assert!(at(&base, "25f").is_ok());
+        assert!(at(&base, "1.5").is_ok());
+        // A DF tag on a rate without DF also fails only when used.
+        let base = tb((25, 1), Some("01:00:00;00"));
+        assert!(at(&base, "01:00:01:00").unwrap_err().0.contains("start timecode"));
+        assert!(at(&base, "25f").is_ok());
+    }
+
+    #[test]
+    fn rates_within_tolerance_snap_to_the_ntsc_rates() {
+        assert_eq!(TimeBase::new(Some((2997, 100)), false, Ok(None)).rate, Some((30000, 1001)));
+        assert!(TimeBase::new(Some((2997, 100)), false, Ok(None)).drop_allowed);
+        assert_eq!(TimeBase::new(Some((5994, 100)), false, Ok(None)).nominal, Some(60));
+        assert_eq!(TimeBase::new(Some((23976, 1000)), false, Ok(None)).rate, Some((24000, 1001)));
+        let thirty = TimeBase::new(Some((30, 1)), false, Ok(None));
+        assert_eq!((thirty.rate, thirty.drop_allowed), (Some((30, 1)), false));
+        assert_eq!(TimeBase::new(Some((25, 1)), false, Ok(None)).nominal, Some(25));
+    }
+
+    #[test]
+    fn lengths_count_frames_without_the_start_timecode() {
+        let base = tb((25, 1), Some("01:00:00:00"));
+        let start = at(&base, "01:00:02:00").unwrap();
+        let end = base.resolve_length(&TimeRef::parse("00:00:04:00").unwrap(), &start, None).unwrap();
+        assert_eq!((end.at, end.frame), (Ts::from_micros(6_000_000), Some(150)));
+        let end = base.resolve_length(&TimeRef::Frame(150), &start, None).unwrap();
+        assert_eq!(end.at, Ts::from_micros(8_000_000));
+        // From a clock-time start at a constant rate: the length is added.
+        let start = ResolvedTime { at: Ts::from_micros(1_000_000), frame: None, written: None };
+        let end = base.resolve_length(&TimeRef::Frame(25), &start, None).unwrap();
+        assert_eq!(end.at, Ts::from_micros(2_000_000));
+    }
+
+    #[test]
+    fn times_round_down_to_the_microsecond() {
+        // Frame 1 at 30000/1001 is 33366.66… µs.
+        assert_eq!(at(&tb((30000, 1001), None), "1f").unwrap().at, Ts::from_micros(33_366));
+        assert_eq!(at(&tb((24000, 1001), None), "1f").unwrap().at, Ts::from_micros(41_708));
+    }
+
+    #[test]
+    fn vfr_frames_use_the_real_frame_times() {
+        let times = [0, 40_000, 70_000, 130_000].map(Ts::from_micros);
+        let base = TimeBase::new(Some((25, 1)), true, Ok(None));
+        let r = base.resolve(&TimeRef::Frame(2), Some(&times)).unwrap();
+        assert_eq!(r.at, Ts::from_micros(70_000));
+        let e = base.resolve(&TimeRef::Frame(9), Some(&times)).unwrap_err();
+        assert!(e.0.contains("past the last frame"), "{e}");
+        let end = base.resolve_length(&TimeRef::Frame(2), &r, Some(&times)).unwrap_err();
+        assert!(end.0.contains("past the last frame"), "{end}");
+        let start = ResolvedTime { at: Ts::from_micros(40_000), frame: None, written: None };
+        let end = base.resolve_length(&TimeRef::Frame(2), &start, Some(&times)).unwrap();
+        assert_eq!((end.at, end.frame), (Ts::from_micros(130_000), Some(3)));
+    }
+
+    #[test]
+    fn no_video_stream_refuses_frames_and_timecode() {
+        let base = TimeBase::new(None, false, Ok(None));
+        for text in ["10f", "00:00:01:00"] {
+            assert!(at(&base, text).unwrap_err().0.contains("no video stream"), "{text}");
+        }
+        assert!(at(&base, "10").is_ok());
     }
 }

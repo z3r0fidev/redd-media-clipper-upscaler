@@ -317,7 +317,7 @@ first and last frame of each output against the request. Story 2's scenarios 1â€
   - it is cancellable;
   - test in `core-tests/smart_keyframes.rs` on `VfrMp4`: frame 0 is time 0, frame `k` matches
     `-show_entries packet=pts_time` sorted, and a cancel stops it within 2 s.
-- [ ] T024 [US2] Test first, then write `TimeBase` in `core/cutlist/timebase.rs` (data-model,
+- [X] T024 [US2] Test first, then write `TimeBase` in `core/cutlist/timebase.rs` (data-model,
   research R1â€“R3). Needs T021 and T023.
   - `TimeBase::from_probe(&MediaInfo, Option<StartTimecode>)`. The rate is `r_frame_rate` when
     the stream is CFR, otherwise `avg_frame_rate`;

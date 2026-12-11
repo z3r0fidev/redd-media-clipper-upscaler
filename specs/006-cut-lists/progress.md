@@ -16,7 +16,7 @@ Scope: `14e5d82..35a9c35` (foundation T008–T011 and US1). Reviewers: `senior-c
 | S-L2 | security | Low | OSC/DCS/APC payloads were printed as text | Fixed: skipped to BEL or ST |
 | S-L3 | security | Low | No cap on chapters per source; `free_name` is O(n²) stats with a `{name}`-only template | Open: low; the default template has `{index}`. Revisit with US3/US4's large cut lists |
 | S-L4 / R-L | both | Low | A title of `.`/`..` broke a `{name}`-only template | Fixed: dot-only titles get `Chapter NN` |
-| S-L5 | security | Low | The raw timecode tag isn't sanitised | Open: for US2 (T028), which first prints it |
+| S-L5 | security | Low | The raw timecode tag isn't sanitised | Fixed in T024: a tag that isn't timecode is shown through `display_safe`; one that parses holds digits and separators only |
 | R-L5 | review | Low | Chapter numbers shifted when an unreadable chapter was dropped | Fixed: numbered in file order before filtering |
 | R-L6 | review | Low | Title matching was ASCII-only | Fixed: Unicode lowercase on the shown title |
 | R-L7 | review | Low | `--chapters-title ""` selected only untitled chapters | Fixed: a usage error (exit 2) |
