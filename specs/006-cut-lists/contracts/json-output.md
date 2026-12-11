@@ -22,7 +22,11 @@ only added (docs/api/json-output.md rules).
 | `frames` | a start or end was timecode or `Nf` | `{start, end}`, 0-based frame numbers or null |
 | `transition` | EDL `D`/`W` incoming events | `{kind: "dissolve"\|"wipe", frames}` |
 
-`origin` is new on every job; clients that ignore unknown keys are unaffected.
+`origin` is new on every job; clients that ignore unknown keys are unaffected. The CLI builds
+job JSON in `render.rs` (`job_doc`), so `origin` is added there. Issue origins stay flattened as
+today (`file`, `line`, `json_path`), and `origin_fields` gains the `chapter`, `edl_event` and
+`list_line` variants. `requested` always holds the exact times (never the half-frame bias of
+research R5). Titles and names in JSON and text have control characters removed.
 
 ## `cut_lists[]`: new top-level array
 

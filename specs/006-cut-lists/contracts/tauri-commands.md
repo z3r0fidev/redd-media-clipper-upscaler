@@ -8,8 +8,12 @@ lists are today.
 |---|---|---|---|
 | `resolve_time` | `text`, `path` (the source), `end: bool` | `{seconds, frame?, written?}` or an error message | `TimeRef::parse` + `TimeBase::from_probe` + `resolve` |
 | `chapters` | `path` | `[{number, start, end, title}]` (empty when none) | `probe` (chapters) |
-| `load_cut_list` | `path`, `kind` (`auto`…), `sources: string[]`, `edlSource?` | a `Manifest` (as `load_cliplist`) with `cut_list` entries | `cutlist::load` |
-| `cut_by_chapters` | `sources: string[]`, `selection?` | a `Manifest` with `chapters` entries | none (builds the manifest) |
+| `load_cut_list` | `path`, `kind` (`auto`…), `sources: string[]`, `edlSource?` | a `Manifest` of **explicit clips**, each with its `from` origin (and transition), plus the skipped entries | `cutlist::load` + `cutlist::expand_for_source` |
+| `cut_by_chapters` | `sources: string[]`, `select?`, `titles?` | a `Manifest` of explicit clips, one per chapter, with `from` | `probe` + `cutlist::expand_for_source` |
+
+`load_manifest` also expands manifests that declare `chapters` or `cut_list` into explicit clips
+(research R10), so every queue row has times, a name and an origin, and can be edited like any
+other row. A `cut_list.path` inside a manifest is read only if the allow-list permits it.
 
 `parse_time` and `parse_end` keep their signatures: they still reject timecode and frames without
 a source, and the time fields call `resolve_time` when a source is selected.

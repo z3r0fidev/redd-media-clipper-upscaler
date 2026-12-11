@@ -251,7 +251,7 @@ clip is listed with its start, end, name and origin.
   - SMPTE non-drop-frame timecode `HH:MM:SS:FF`;
   - drop-frame timecode `HH:MM:SS;FF` (the `;` is the only drop-frame mark; `HH:MM:SS.xx` keeps
     its current meaning of seconds with a fraction, as FR-005 requires);
-  - a frame number (a written form to be fixed in planning, for example `f1234`).
+  - a frame number, written as a whole number followed by `f` (`1234f`; research R3).
 - **FR-002**: Timecode and frame numbers MUST be resolved against the source they apply to: its
   frame rate, and for timecode its start timecode when the file has one. A time written as
   timecode MUST resolve to the exact start of that frame, not to a rounded millisecond.
@@ -286,9 +286,13 @@ clip is listed with its start, end, name and origin.
 - **FR-009**: An EDL refers to its sources by reel and clip names. rmedia MUST apply an EDL's
   events only to the one video the user names with it; it MUST NOT look for other files by reel or
   clip name. When the EDL names more than one clip or reel, events for the others are skipped and
-  listed with a reason code. Matching several videos by name is out of scope for this feature.
+  listed with a reason code. When all of an EDL's video events name a single source, they all
+  apply to the named video; when none of several sources matches the video's file name, the import
+  is refused and the user picks one (research R4). Matching several videos by name is out of scope
+  for this feature.
 - **FR-010**: rmedia MUST import LosslessCut's CSV segment export (`start,end,label`, times in
-  seconds, an empty end meaning the end of the video), with CSV quoting rules, so that a file
+  seconds or `HH:MM:SS.mmm`, an empty end meaning the end of the video, and the frame-number
+  variant when the user names it; research R8), with CSV quoting rules, so that a file
   exported by current LosslessCut imports unchanged. The exact column layout MUST be confirmed
   against the current LosslessCut release during planning (`research/01` §3.2 marks it
   [verify]).

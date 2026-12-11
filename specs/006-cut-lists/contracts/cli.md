@@ -7,8 +7,7 @@ Additions to `rmedia clip` and `rmedia batch`. Every existing flag keeps its mea
 ## `rmedia clip`
 
 ```text
-rmedia clip INPUT... --chapters [SELECTION]
-rmedia clip INPUT... --chapters-title TITLE [--chapters-title TITLE ...]
+rmedia clip INPUT... --chapters [--chapters-select 2,4-6] [--chapters-title TITLE ...]
 rmedia clip INPUT... --list FILE [--list-kind KIND] [--edl-source NAME]
 rmedia clip INPUT... -s TIME [-e TIME | -d TIME]          # TIME may now be timecode or Nf
           [--start-timecode TC|none]
@@ -17,19 +16,25 @@ rmedia clip INPUT... -s TIME [-e TIME | -d TIME]          # TIME may now be time
 
 | Flag | Values | Default | Notes |
 |---|---|---|---|
-| `--chapters [SEL]` | empty = all; `2,4-6` | — | One clip per embedded chapter (FR-006). Numbers are 1-based, in file order |
-| `--chapters-title TITLE` | exact title, case-insensitive; repeatable | — | Implies `--chapters`; combines with a number selection as a union |
+| `--chapters` | flag | — | One clip per embedded chapter (FR-006). `{index}` is the chapter number |
+| `--chapters-select SEL` | `2,4-6` (1-based, file order) | all | Implies `--chapters` |
+| `--chapters-title TITLE` | exact title, case-insensitive; repeatable | — | Implies `--chapters`; a union with `--chapters-select` |
 | `--list FILE` | path | — | As today, plus the kinds below |
 | `--list-kind KIND` | `auto`, `clips`, `youtube`, `edl`, `losslesscut`, `losslesscut-frames` | `auto` | `auto`: `.edl` or `TITLE:`/`FCM:` → edl; LosslessCut header → losslesscut; else clips (R9). Never guesses `youtube` or `losslesscut-frames` |
 | `--edl-source NAME` | a clip, file or reel name in the EDL | — | Needs an EDL; picks which source identity applies (R4) |
 | `--start-timecode TC\|none` | timecode or `none` | the file's tag | Overrides the file's start timecode for this run (R2) |
 
-Usage errors (exit 2): `--chapters` or `--chapters-title` with `--list` or `-s/-e/-d`;
+`--chapters` joins `--list` in `-s`'s `required_unless_present_any` and conflicts with `-s/-e/-d`
+and `--list`. Usage errors (exit 2): any `--chapters*` with `--list` or `-s/-e/-d`;
 `--list-kind` without `--list`; `--edl-source` without an EDL list kind; `--list-kind` given
 twice.
 
 With several inputs (or folders, `--scan`), a cut list applies to every input, as clip lists do
-today; an EDL applies per input by R4's rule (an EDL naming another source skips those events).
+today. An EDL applies per input by R4's rule: with several inputs, its events go only to the input
+whose name they match, and a run where none matches is refused with an `--edl-source` hint.
+
+Drop-frame timecode contains `;`, which shells treat as a command separator: quote it
+(`-s '00:09:59;28'`). The guide says so.
 
 ## `rmedia batch`
 
@@ -41,7 +46,7 @@ aren't added: `batch` takes a manifest.
 | Code | Change |
 |---|---|
 | `3` | Also: any cut-list parse error, any timecode or frame number that can't resolve, an EDL with no matching source, a chapter selection matching nothing |
-| `5` | **New**: `NO_CHAPTERS`: `--chapters` and no input had chapters; nothing was cut. With several inputs where some have chapters, the others are skipped with an `NO_CHAPTERS` warning and the exit code follows the run |
+| `5` | **New**: `NO_CHAPTERS`: `--chapters` and no input had chapters; nothing was cut. With several inputs where some have chapters, the others are skipped with a `NO_CHAPTERS` warning and the exit code follows the run. (On Windows, 5 is also `ERROR_ACCESS_DENIED`; scripts can rely on it anyway) |
 
 ## Dry run (text)
 

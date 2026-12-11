@@ -33,7 +33,7 @@ $ff -v error -f lavfi -i testsrc2=size=320x240:rate=25:duration=60 -c:v libx264 
 rmedia clip ch.mkv --chapters --dry-run          # 5 clips, named after the titles, chapter 1–5
 rmedia clip ch.mkv --chapters --dry-run --json | jq '.jobs[].origin'
 time rmedia clip ch.mkv --chapters --dry-run     # under 5 s (SC-003 asks 20 chapters: tests use 20)
-rmedia clip ch.mkv --chapters 2,4 -o out          # 2 clips
+rmedia clip ch.mkv --chapters-select 2,4 -o out   # 2 clips, named _002_ and _004_
 rmedia clip ch.mkv --chapters-title outro -o out  # 1 clip
 rmedia clip plain.mp4 --chapters; echo $?        # NO_CHAPTERS, exit 5, nothing written
 ```
@@ -114,4 +114,6 @@ Export a short timeline as CMX3600 from DaVinci Resolve and from Premiere (one N
 29.97 footage), and a CSV from the current LosslessCut. Import each with `--dry-run`, then cut
 in accurate mode, and compare the first and last frame of each output with the editor's in and
 out points. Record the results in `checklists/validation.md`; any difference from research R4
-becomes a fix before 0.6.0.
+becomes a fix before 0.6.0. Still UNCONFIRMED until this check: how Resolve and Premiere write
+reels, `FROM CLIP NAME` and drop-frame separators; whether LosslessCut's seconds export writes
+`undefined` for an open end.

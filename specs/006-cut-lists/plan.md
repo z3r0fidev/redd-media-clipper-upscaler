@@ -21,15 +21,19 @@ queue) is unchanged.
     order: video stream, then format, then `tmcd`, matching the key without regard to case.
     `--start-timecode` overrides it.
   - Every form valid today parses to `TimeRef::Clock`, the same value as before (FR-005).
-- **Frame-exact cuts (R5).** A resolved time is the frame's exact start, rounded down to the
-  microsecond. For accurate and smart cuts, the boundary is placed half a frame early, so that
-  containers' rounded timestamps (MKV 1 ms, MP4 time bases) still select frames `n` to `m − 1`.
-  This applies only to clips written as timecode or frame numbers.
+- **Frame-exact cuts (R5, revised after the senior review).** A resolved time is the frame's
+  exact start, rounded down to the microsecond, and every decision and display uses it.
+  - The half-frame bias goes only into ffmpeg-facing fields: seeks, trims, durations, and smart
+    cut's head and tail parts.
+  - Smart cut's keyframe checks use a half-frame tolerance, so a frame cut on a keyframe stays
+    copy-only.
+  - This applies only to clips written as timecode or frame numbers.
 - **Sources.**
   - **Chapters (R6).** They come from `-show_chapters`, added to the existing probe call, with
-    exact times from the integer pair and `time_base`. `--chapters [2,4-6]` and
-    `--chapters-title` select them. When no video has chapters, the issue is `NO_CHAPTERS` and
-    the run exits with the new code 5.
+    exact times from the integer pair and `time_base`, shifted by the zero point.
+    `--chapters`, `--chapters-select 2,4-6` and `--chapters-title` select them. A video without
+    chapters gives a `NO_CHAPTERS` warning. When no video has chapters, the warnings become
+    errors and the run exits with the new code 5.
   - **YouTube text (R7).** Only used with `--list-kind youtube`. Lines without a time, and times
     out of order, are refused. YouTube's own rules (first chapter at 0:00, at least 3 chapters,
     at least 10 s each) only give warnings.
@@ -38,8 +42,8 @@ queue) is unchanged.
     - Source in and out are absolute timecode, with the file's start timecode subtracted.
     - A dissolve or wipe's incoming clip is cut over its full source range (Clarification 3).
     - Events apply to the named video (Clarification 1). If all video events name one source,
-      all of them apply. If they name several, only those matching the file name are kept.
-      `--edl-source` picks one.
+      all of them apply. With several inputs, or several sources named, only the events matching
+      each file name are kept. `--edl-source` picks one.
     - Seven skip codes cover what isn't a cut of the video.
   - **LosslessCut CSV (R8).** It follows RFC 4180 and LosslessCut's own header rule. An empty
     end, or `undefined`, means the end of the video. `losslesscut-frames` has to be named,
@@ -47,7 +51,8 @@ queue) is unchanged.
 - **Naming the kind (R9).** Today's `--list FILE`, plus `--list-kind`, which defaults to `auto`.
   `auto` recognises an `.edl` file, a `TITLE:` or `FCM:` header, or LosslessCut's header, and
   never guesses YouTube text. Manifests gain `chapters`, `cut_list` and `start_timecode`.
-- **Where (R10).** `SourceRequest.clips` becomes `cuts: CutSource`.
+- **Where (R10).** `SourceRequest.clips` becomes `cuts: CutSource`, and `SourceRequest` gains
+  `start_timecode`. Expansion and resolution live in a new `plan/cutsource.rs`.
   - Files are parsed and checked completely before the engine runs, as clip lists are now.
   - `plan_source` already probes each source. It now builds a `TimeBase`, expands and resolves
     the entries, lists the skipped ones with their codes, and gives `plan_clip` today's
@@ -58,8 +63,11 @@ queue) is unchanged.
   - A new top-level `cut_lists[]` lists each source with its skipped entries and reason codes.
   - `"schema": 1` stays: keys are only added.
 - **Desktop (FR-019).** New commands `resolve_time`, `chapters`, `load_cut_list` and
-  `cut_by_chapters`, each a thin call into the core. The desktop gets **Cut by chapters…**,
-  **Import cut list…**, timecode in the time fields, and the origin on queue rows.
+  `cut_by_chapters`, each a thin call into the core.
+  - Imports are expanded through core into explicit, editable clip rows, each carrying a `from`
+    origin.
+  - The desktop gets **Cut by chapters…**, **Import cut list…**, timecode in the time fields,
+    and the origin on queue rows.
 
 ## Technical Context
 
@@ -176,14 +184,17 @@ crates/rmedia-core/src/
 ├── input/cliplist.rs        # lines use TimeRef/EndRef
 ├── input/manifest_json.rs   # chapters, cut_list, start_timecode; TimeRef times
 ├── input/manifest_csv.rs    # new columns (contracts/manifest.md)
-├── plan/planner.rs          # plan_source: TimeBase, expand, resolve, skipped → issues; half-frame bounds (R5)
+├── plan/cutsource.rs        # new: TimeBase per source, expand chapters/lists, resolve, skipped → issues
+├── plan/planner.rs          # plan_source calls cutsource; half-frame bias in seek/trim args (R5)
+├── plan/mod.rs              # NO_CHAPTERS promotion when nothing was planned; Plan::no_chapters_only
+├── smart/mod.rs, smart/args.rs   # half-frame tolerance in check; bias in head/tail spans (R5)
 ├── plan/model.rs            # job origin/written/frames/transition; Plan.cut_lists
 └── smart/keyframes.rs       # packet reading up to a frame count (VFR frame numbers)
 
 crates/rmedia-testkit/src/   # chapter, timecode, rate-matrix fixtures (ffmetadata from Rust)
 
 crates/rmedia-cli/src/
-├── main.rs                  # --chapters, --chapters-title, --list-kind, --edl-source, --start-timecode; exit 5
+├── main.rs                  # --chapters, --chapters-select, --chapters-title, --list-kind, --edl-source, --start-timecode; exit 5
 ├── commands/clip.rs         # build CutSource; usage errors
 └── render.rs                # dry-run text: origin, written time, skipped list
 
@@ -201,17 +212,18 @@ formats. The type changes are confined to `time.rs`, `request.rs` and the planne
 
 | Phase | Story | Content |
 |---|---|---|
-| 1 Setup | — | Baseline (green `main`), version `0.6.0-dev`, `cutlist/` scaffolding, testkit chapter, timecode and rate fixtures |
-| 2 Foundational | — | `TimeRef`/`EndRef` with today's forms unchanged (SC-005 guard first); `CutSource` and `Origin` refactor with no change in behaviour; probe chapters and timecode tag; `TimeBase` |
-| 3 US1 (MVP) | P1 | Chapters: expand, select, `NO_CHAPTERS` and exit 5, names, folder runs, dry-run origin and `cut_lists[]` for chapters |
-| 4 US2 | P2 | Timecode and `Nf` everywhere: DF arithmetic (SC-002 table), start timecode, `--start-timecode`, VFR frames, half-frame bounds, SC-001 frame matrix, manifests' times |
+| 1 Setup | — | Baseline (green `main`), version `0.6.0-dev`, `cutlist/` scaffolding |
+| 2 Foundational | — | SC-005 guard first; `TimeRef`/`EndRef` with today's forms unchanged; the refactor in three steps (time types, `CutSource` + `Origin` + writers, job `origin` + bindings); probe chapters and timecode tag; codes; chapter fixtures |
+| 3 US1 (MVP) | P1 | Chapters: expand (zero point), select, `NO_CHAPTERS` warning → exit 5, names, folder runs, dry-run origin and `cut_lists[]` |
+| 4 US2 | P2 | Timecode and `Nf` everywhere: DF arithmetic (SC-002 table), `TimeBase`, start timecode, `--start-timecode`, VFR frame index, half-frame args and smart tolerance, rate fixtures, SC-001 frame matrix, manifests' times |
 | 5 US3 | P3 | EDL: parser, FCM state, transitions, source matching, `--edl-source`, skip codes |
 | 6 US4 | P4 | YouTube text and LosslessCut (both variants), `--list-kind` and `auto` |
 | 7 US5 | P5 | Dry-run text and JSON completed for every kind (`written`, `frames`, `transition`, skipped); manifests (`chapters`, `cut_list`, CSV columns); desktop commands and UI; CLI = desktop test |
-| 8 Polish | — | Docs, quickstart run, reviews (senior-code-reviewer, security-auditor: parser fuzz-style cases, path handling of `cut_list.path`), release prep for 0.6.0, SC-007 runbook |
+| 8 Polish | — | Docs, quickstart run, final reviews (each story also ends with its own senior and security review), release prep for 0.6.0, SC-007 runbook |
 
 US2 is needed by US3 and US4 for frame-exact times, but US1 doesn't need it: chapters resolve to
-`Ts` directly. So the MVP (US1) can ship on its own.
+`Ts` directly. So the MVP (US1) needs only Phases 1–2 and can ship on its own. The DF arithmetic,
+`TimeBase` and the VFR index moved into US2 after the senior review (M5).
 
 ## Complexity Tracking
 

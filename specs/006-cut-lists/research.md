@@ -163,7 +163,10 @@ write placeholder reels (`AX`), so matching on reel name alone would skip everyt
 - Each video event gets a **source identity**: its `FROM CLIP NAME`, otherwise its
   `FROM FILE`/`SOURCE FILE` file name, otherwise its reel.
 - If all kept video events share **one** identity, every one applies to the named video. This is
-  the usual case: an EDL exported from a timeline of one clip.
+  the usual case: an EDL exported from a timeline of one clip. With **several inputs** (a folder,
+  `--scan`), a single identity applies only to the input whose file name or stem it matches.
+  Otherwise the same events would be cut from every video. When no input matches, the import is
+  refused and the message suggests `--edl-source` (senior review M7).
 - If there are **several**, only the events whose identity matches the video's file name or
   stem are kept (case-insensitive, extension optional). The others are skipped with
   `EDL_OTHER_SOURCE`.
@@ -202,19 +205,36 @@ So a frame's stored time can sit just below its exact time. A boundary placed ex
 frame start can drop frame `n` if the boundary rounds up, or keep frame `n − 1` if the stored
 time rounds down.
 
-**Decision**
-- The resolved `Ts` is the exact frame start, rounded down to the microsecond. The dry run shows
-  this value, plus the frame number and the original text.
-- When the planner builds the accurate and smart cuts of a clip that came from a frame
-  reference, it sets each boundary **half a frame before** the frame's time. Frame `n`'s stored
-  time is within far less than half a frame of `n · d`, so that boundary selects frames `n` to
-  `m − 1` whatever the container's rounding.
-- Fast mode keeps its keyframe rule (SC-001).
-- The half frame is applied in one place (`plan::planner`, where `Span`s are built), only for
-  clips whose start or end came from a timecode or frame, so FR-005 holds.
+**Decision** (revised 2026-12-10 after the senior design review)
+- The resolved `Ts` is the exact frame start, rounded down to the microsecond. Everything that
+  *decides* or *shows* uses this exact value: `clip.start` and `end`, `requested`, naming,
+  `whole`, `expected_video`, the fit length, and smart cut's `Range`.
+- The half-frame bias is applied **only where ffmpeg-facing fields are built**: `input_seek`,
+  `output_seek`, `trim` and the duration in `plan_clip` for accurate mode (and so for
+  `--upscale`, `--gif` and `--fit`, which cut as accurate). It is also applied in smart cut's
+  head and tail `Part.span`, which `smart/args.rs` turns into `-ss` and `trim`. Each boundary is
+  set half a frame before the frame's time, so frames `n` to `m − 1` are selected whatever the
+  container's rounding.
+- Smart cut's decisions keep the exact times. For frame-referenced clips, `smart::check` takes a
+  tolerance of half a frame in place of its 2 µs `SLACK`, used for `k1`, `head`, `tail`,
+  `frames_between` and `to_end`. A cut on a keyframe therefore stays copy-only, and an MKV
+  keyframe stored 1 ms early doesn't move `k1` to the next keyframe.
+- This only applies to clips whose start or end came from a timecode or frame number, so clock
+  times are untouched (FR-005). Fast mode keeps its keyframe rule (SC-001).
 
-**Test.** SC-001's matrix checks the first and last frames of every output, for MKV (1 ms) and
-MP4 sources at every rate, by decoding the frame numbers burnt in by testsrc2's frame counter.
+Shifting `requested` itself was rejected. A start half a frame before keyframe `k` leaves smart
+cut a head of zero frames (`NoFullGop`), so the job falls back to accurate mode. It also shows
+the wrong times in the dry run (FR-017).
+
+**Tests**
+- SC-001's matrix checks the first and last frame of each output. It covers MKV (1 ms) and MP4
+  sources at every rate, in accurate and smart modes, by decoding the frame number from luma
+  bars (T008).
+- Smart cut from frame `N` on a keyframe (start and end): the parts are copy-only, and
+  `copied_share` is the same as for the equal clock time.
+- An MKV keyframe stored 1 ms early: `k1` is still that keyframe.
+- `requested` and the output name show the exact frame time.
+- A clock time and a frame reference that land on the same frame give the same frames.
 
 **Alternatives considered**
 - Rounding to the nearest millisecond. Rejected by FR-002.
@@ -240,18 +260,34 @@ MP4 sources at every rate, by decoding the frame numbers burnt in by testsrc2's 
   not two.
 - `MediaInfo.chapters: Vec<Chapter { number, start, end, title }>` uses 1-based numbers in file
   order, and times from the integer pair and `time_base` (exact).
+- Chapter times are on the container timeline, so they are shifted to user time:
+  `chapter − zero_point`, clamped at 0. `zero_point` is the first video frame, and is non-zero in
+  MP4s with B-frames or edit lists, MPEG-TS and some MKVs (senior review M1).
 - One clip per chapter. Chapters with `end ≤ start` are skipped as `EMPTY_CHAPTER`. An end past
   the duration is clamped with a warning, as for clip lists. Overlaps are kept, and the dry run
   notes them.
 - The name is the title (the tag key matched without regard to case), otherwise `Chapter 07`.
-- Selection: `--chapters` alone means all. `--chapters 2,4-6` selects numbers, and
-  `--chapters-title TEXT` (repeatable, exact, case-insensitive) selects titles. A selection that
-  matches nothing is an error.
-- **No chapters** (Story 1, scenario 3): the issue code `NO_CHAPTERS`.
-  - With one video, nothing is cut and the exit code is the new **5** (a distinct code, as the
-    spec asks).
-  - With several videos, each one without chapters is reported and skipped (Story 1, scenario
-    5). Exit 5 is used only when no video had chapters.
+- Selection: `--chapters` (a flag) means all. `--chapters-select 2,4-6` selects numbers, and
+  `--chapters-title TEXT` (repeatable, exact, case-insensitive) selects titles; either one
+  implies `--chapters`. A selection that matches nothing is an error. An optional value on
+  `--chapters` itself was rejected: it would take the input file as its value
+  (`--chapters talk.mkv`), because `INPUT` is a variadic positional (senior review M4).
+- `{index}` in names is the chapter number, so `--chapters-select 2,4` gives `_002_` and
+  `_004_`. Other cut lists keep the running index.
+- Chapter titles and EDL names have control characters and ANSI escapes removed when they are
+  displayed (dry run, JSON messages), as well as when they are sanitised for file names (senior
+  review M8).
+- **No chapters** (Story 1, scenario 3): the issue code `NO_CHAPTERS`, raised per source as a
+  **warning**, so one video without chapters never cancels a folder run (`plan.has_errors()`
+  stops every job; senior review H2).
+  - At the end of planning, if no job was planned and every chapter source reported
+    `NO_CHAPTERS`, the warnings are promoted to errors. `Plan::no_chapters_only()`, which sits
+    next to `engine_errors_only()`, makes `execute()` return the new exit code **5** (the
+    distinct code the spec asks for). `batch` shares `execute()`.
+  - With several videos where some have chapters, the others are reported and skipped (Story 1,
+    scenario 5), and the exit code follows the run.
+  - On Windows, 5 is also `ERROR_ACCESS_DENIED`. That doesn't matter to scripts; it is
+    documented.
 
 **Fixtures.** testkit writes an `;FFMETADATA1` file from a Rust string and muxes it with
 `-map_chapters`, through `exec::process`. It gives 5 chapters (0, 2, 4, 7, 8.5, 10 s) with the
@@ -316,7 +352,8 @@ other lines silently.
 
 ## R9. How the user names the kind (FR-011, FR-016)
 
-**Decision.** Keep today's `--list FILE` and add `--list-kind auto|clips|youtube|edl|losslesscut|losslesscut-frames`,
+**Decision.** `--chapters` is a flag; the selection uses `--chapters-select` and
+`--chapters-title` (R6). Keep today's `--list FILE` and add `--list-kind auto|clips|youtube|edl|losslesscut|losslesscut-frames`,
 default `auto`. `auto` recognises only unambiguous signs:
 - an `.edl` extension, or `TITLE:`/`FCM:` as the first non-blank line, means `edl`;
 - LosslessCut's header means `losslesscut`;
@@ -344,10 +381,28 @@ parsed and checked when they are read, before the engine runs, as clip lists are
 A source whose cuts are all clock times skips steps 1–3, so its plan is byte-identical
 (FR-005, FR-020, SC-005).
 
-The desktop calls the same core functions. `parse_time` keeps its signature, and a new
-`resolve_time(text, path)` handles timecode and frame numbers in the time fields.
-`load_cut_list(path, kind, sources)` and `chapters(path)` return manifests and chapter lists, as
-`load_cliplist` does today. So the CLI and the desktop resolve the same clips (SC-006).
+Where the code goes (senior review M6, H3, H4):
+- Expansion, `TimeBase` resolution and skip reporting live in a new `plan/cutsource.rs`, so
+  `planner.rs` (1,161 lines) doesn't grow.
+- `SourceRequest` gains `start_timecode: Option<StartTimecode>`, which `--start-timecode` and the
+  manifest's `start_timecode` both set.
+- `BatchRequest::resolved()` yields the source's options once for `Chapters` and `List`
+  sources, so tier checks and `batch`'s `--upscale` checks still see them.
+- The manifest writers (`manifest_json::write`, the CSV writer) learn `TimeRef::written()`.
+
+**Desktop: expand when importing (senior review H5).** The desktop queue is made of clip rows
+that the user edits and reorders. So the desktop expands each import into explicit clips straight
+away, through core:
+- `load_cut_list` and `cut_by_chapters` probe each source and call
+  `cutlist::expand_for_source`;
+- `load_manifest` does the same for manifests that declare `chapters` or `cut_list`.
+
+Each clip carries an informational `from` object (its `Origin`) that manifests read and write
+(`RawClip.from`), so queue rows show origins and transitions and a manifest the desktop writes
+reads back unchanged (FR-015). The declarative `chapters`/`cut_list` forms are for CLI manifests.
+`parse_time` keeps its signature, and `resolve_time(text, path)` handles timecode in the time
+fields. The CLI and the desktop expand through the same core function, so they give the same
+clips (SC-006).
 
 ## R11. Dependencies
 

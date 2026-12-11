@@ -19,7 +19,7 @@ requests and show results; they never resolve a time or parse a cut list themsel
                     TimeBase (frame rate, start timecode, zero point, frame index)
                                │  resolve every entry
                                ▼
-               ResolvedClip = today's clip (start, end: Ts) + CutOrigin
+               ResolvedClip = today's clip (start, end: Ts) + Origin
                                │
                                ▼
             the existing planner (modes, --upscale, --gif, --fit, naming, verify)
@@ -39,8 +39,9 @@ How a position was written. Parsed without the source; resolved against one sour
 | `Timecode(Timecode)` | `HH:MM:SS:FF` (NDF) or `HH:MM:SS;FF` (DF) | frame number → time (see TimeBase) |
 | `Frame(u64)` | `1234f` (research R3) | frame number → time |
 
-**Timecode** `{ hours: u8, minutes: u8, seconds: u8, frames: u16, drop: bool, text: String }`.
-`text` keeps what the user wrote, for the dry run (FR-017).
+**Timecode** `{ hours: u8, minutes: u8, seconds: u8, frames: u16, drop: bool }`. The text the
+user wrote is kept beside it (`TimeRef::written()`, for the dry run and the manifest writers), and
+is **not** part of equality: `1:0:0:0` equals `01:00:00:00`.
 
 Grammar rules (table-tested, constitution III):
 
@@ -66,13 +67,15 @@ What a source contributes to resolving times; built once per source from the pro
 
 | Field | Source | Notes |
 |---|---|---|
-| `rate: Option<Rational>` | video stream `avg_frame_rate`, falling back to `r_frame_rate` | `None` for audio-only sources → timecode and frames refused (spec Story 2, scenario 7) |
+| `rate: Option<Rational>` | video stream `r_frame_rate` when the stream is CFR (it equals `avg_frame_rate` within 0.1%), otherwise `avg_frame_rate` | `None` for audio-only sources → timecode and frames refused (spec Story 2, scenario 7) |
 | `nominal_fps: Option<u32>` | `rate` rounded: 24000/1001 → 24, 30000/1001 → 30, 60000/1001 → 60 | the timecode frame count per second |
 | `drop_frame_allowed: bool` | `rate` within 0.1% of 30000/1001 or 60000/1001 (research R1) | |
 | `start_timecode: Option<Timecode>` | `timecode` tag, stream first, then format, then a `tmcd` data stream (research R2); `--start-timecode` overrides | invalid → error when a timecode is used (spec edge case) |
 | `zero: Ts` | `MediaInfo::zero_point()` | today's "time 0 is the first video frame" |
 | `vfr: bool` | `StreamInfo::is_vfr()` | frame numbers then need the frame index |
 | `duration: Option<Ts>` | as today | for clamping and "end of video" |
+
+Chapter times from the probe are shifted to user time (`chapter − zero`, clamped at 0).
 
 **Resolving** (`TimeBase::resolve(&TimeRef) -> Result<ResolvedTime, ResolveError>`):
 
@@ -85,6 +88,9 @@ What a source contributes to resolving times; built once per source from the pro
   microsecond; the cut boundary tolerance is in research R5.
 
 ## CutSource (`request.rs`, extended)
+
+`SourceRequest` also gains `start_timecode: Option<StartTimecode>` (`Tc(Timecode)` or `None`),
+set by `--start-timecode` or a manifest's `start_timecode`.
 
 Where a `SourceRequest`'s clips come from. Today's `clips: Vec<ClipRequest>` becomes the `Clips`
 variant; the other variants are expanded after the probe.
@@ -103,20 +109,20 @@ fcm: Option<Fcm> }`
 `CutListKind`: `Clips` (today's clip list), `YouTube`, `Edl`, `LosslessCut` (FR-011). Chapters
 aren't a file kind; they are `CutSource::Chapters`.
 
-`CutEntry { start: TimeRef, end: EntryEnd, name: Option<String>, origin: CutOrigin, note:
+`CutEntry { start: TimeRef, end: EntryEnd, name: Option<String>, origin: Origin, note:
 Option<EntryNote> }`
 
 - `EntryEnd`: `At(TimeRef)` | `Duration(TimeRef)` | `NextStart` (YouTube: filled from the next
   entry while parsing; the last becomes `EndOfMedia`) | `EndOfMedia`.
 - `EntryNote`: `Transition { kind: D | W, frames: u32 }` (Clarification 3: shown in the dry run).
 
-`SkippedEntry { origin: CutOrigin, code: SkipCode, message: String }`
+`SkippedEntry { origin: Origin, code: SkipCode, message: String }`
 
 **Parsing is complete before anything runs (FR-012)**: every parser returns `Result<CutList,
 Vec<Issue>>`, collecting every problem with its file and line (or event number). Errors use the
 existing `IssueCode::InvalidInput` and exit code 3.
 
-## CutOrigin (`request.rs`, extended `Origin`)
+## Origin (`request.rs`, extended)
 
 Where one clip came from (FR-017), carried to the dry run, the results and the desktop queue.
 
@@ -127,7 +133,9 @@ Where one clip came from (FR-017), carried to the dry run, the results and the d
 | `EdlEvent` | `file`, `line: usize`, `event: u32`, `reel: String`, `clip_name: Option<String>` | `cuts.edl:14 event 003` |
 | `ListLine` | `file`, `line: usize`, `kind: CutListKind` | `chapters.txt:4` |
 
-`Origin` serialises with a `kind` tag today; the new variants only add values (FR-018).
+`Origin` serialises with a `kind` tag today; the new variants only add values (FR-018). Manifest
+clips may carry it as an informational `from` object, which the desktop writes so that its
+expanded imports read back unchanged (FR-015).
 
 ## SkipCode (`error.rs`, extended)
 
@@ -143,7 +151,10 @@ Stable, `SCREAMING_SNAKE_CASE` in JSON, each with a message (research R4, R6).
 | `EDL_KEY` | a key event (`K`, `KB`, `KO`) |
 | `EDL_SPEED_CHANGE` | an event with an `M2` retime |
 | `EDL_GENERATOR` | black or bars reels (`BL`, `BLACK`, `BARS`) |
-| `NOT_SELECTED` | a chapter left out by `--chapters` selection (listed only with `--verbose`/JSON) |
+| `NOT_SELECTED` | a chapter left out by `--chapters-select`/`--chapters-title` (listed only with `--verbose`/JSON) |
+
+`NO_CHAPTERS` isn't a skip code. It's an issue: a warning per source, promoted to an error (exit
+5) only when nothing was planned (research R6).
 
 ## ResolvedClip
 
@@ -152,7 +163,7 @@ EndSpec` exactly as now; the dry run also gets:
 
 | Field | Type | Notes |
 |---|---|---|
-| `origin` | `CutOrigin` | FR-017 |
+| `origin` | `Origin` | FR-017 |
 | `written` | `{start, end}` of `Option<String>` | the original timecode or frame text, when not a clock time |
 | `frames` | `{start, end}` of `Option<u64>` | frame numbers, when known |
 | `note` | `Option<EntryNote>` | transitions |
@@ -171,6 +182,9 @@ placeholder is needed; `{chapter}`/`{event}` aren't added (Complexity: not neede
 text ──parse──► TimeRef/CutList ──probe──► TimeBase ──resolve──► ResolvedClip ──► Job (as today)
            │ errors: all reported, exit 3     │ errors per entry, exit 3      skipped: listed, not an error
 ```
+
+`MediaInfo.chapters` and `timecode_tag` are `#[serde(skip_serializing_if = …)]`, so `info`
+JSON and `bindings/MediaInfo.ts` only change when they hold something.
 
 No new persistent state. The desktop's manifest keeps the written text (`"start":
 "01:00:10:12"`, `"chapters": "all"`) so it reads back unchanged (FR-015).
