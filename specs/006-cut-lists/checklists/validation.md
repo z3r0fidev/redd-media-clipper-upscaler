@@ -17,7 +17,7 @@ Results of the checks named in `tasks.md` and `quickstart.md`, with dates, count
 | Desktop build check | `cargo check` in `apps/desktop/src-tauri` | clean |
 | Windows type-check | `RUSTFLAGS="-D warnings" cargo check --workspace --all-targets --target x86_64-pc-windows-gnu --exclude rmedia-sr` | clean |
 | Advisories | `cargo deny check advisories` (workspace and desktop) | ok |
-| CI on `main` | push of `d00c85f` | run 48711579383 (see below when finished) |
+| CI on `main` | push of `d00c85f` | run 48711579383: every check passed except "Third-party notices are up to date" (the lockfile's serde bump); fixed in `058719c`, not yet pushed |
 
 Insta snapshots before 006 (20), which must stay unchanged except where a task says otherwise:
 
@@ -32,3 +32,13 @@ Insta snapshots before 006 (20), which must stay unchanged except where a task s
   `smart_ts_source_cuts_parts_with_trim`, `ts_accurate_copyts_trim`,
   `video_only_accurate_has_no_audio_codec`, `webm_accurate_vp9_opus`.
 - `core-tests` `snapshots_fit_args`: `fit_budget_pass1`, `fit_budget_pass2`, `fit_quality_pass`.
+
+## During 006
+
+- 2026-12-11, full run at T011 (`65344d8`): workspace 695 passed, 0 failed, 17 ignored. Desktop
+  19 of 20 passed: `bridge.rs` `a_chosen_ffmpeg_must_identify_itself` failed with "Text file
+  busy" (it writes a stub `ffmpeg` script and runs it at once while other tests spawn
+  processes). It passes alone. Like the bridge cancel-timing test (fails its 2.5 s limit under
+  full parallel load, passes alone in 13 s), it is a load-related failure that predates 006.
+- 2026-12-11, US1: SC-003, a 20-chapter dry run (`Chapters20Mkv`, debug build), took 0.62 s
+  (target under 5 s).

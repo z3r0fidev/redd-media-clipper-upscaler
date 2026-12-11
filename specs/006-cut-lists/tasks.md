@@ -205,7 +205,7 @@ scenarios 1–5 say.
   - a missing title gives the name `Chapter 07`;
   - unselected chapters become `NOT_SELECTED`;
   - `{index}` is the chapter number.
-- [ ] T013 [P] [US1] `core-tests/cutlist_us1.rs` (real media):
+- [X] T013 [P] [US1] `core-tests/cutlist_us1.rs` (real media):
   - `Chapters5Mkv` and `Chapters5Mp4` cut by chapters in accurate mode give 5 outputs. Each
     ffprobe duration matches its chapter within 1 frame. The names come from the titles, with
     `a/b:c*?` made safe on Windows. Every name is unique;
@@ -218,7 +218,7 @@ scenarios 1–5 say.
     plan has no errors;
   - FR-013: `--mode smart`, `--fit reddit-video`, `--gif` and `--upscale` on chapter clips each
     plan without errors, and one chapter clip with `--gif` runs to a verified output.
-- [ ] T014 [P] [US1] `cli-tests/chapters.rs`:
+- [X] T014 [P] [US1] `cli-tests/chapters.rs`:
   - `clip ch.mkv --chapters --dry-run` gives 5 lines with `chapter N "title"`, and the ANSI
     escape in a title isn't printed;
   - `--json` gives `jobs[].origin.kind == "chapter"` and `cut_lists[0].kind == "chapters"`;
@@ -231,17 +231,21 @@ scenarios 1–5 say.
   - `batch` with a manifest of only chapterless `chapters` sources gives exit 5;
   - SC-003 timing: `Chapters20Mkv` gives 20 clips, and its dry run takes under 5 s.
 
+  Done 2026-12-11 (`cli-tests/chapters.rs`), except the `batch` exit-5 case: manifests take `chapters` only from T057, so that case moves to T057.
+
 ### Implementation for User Story 1
 
 - [X] T015 [US1] Write `core/cutlist/chapters.rs`: `ChapterSelect` (parse, union, empty means
   all) and `expand` (zero-point shift, skip codes, names, chapter-number index). Add
   `CutSource::Chapters { select }` in `core/request.rs`.
-- [ ] T016 [US1] `core/plan/cutsource.rs`:
+- [X] T016 [US1] `core/plan/cutsource.rs`:
   - expand `CutSource::Chapters` from `media.chapters` and `media.zero_point()`, and plan each
     entry through `plan_clip` with its name, index and origin;
   - turn skipped entries into `Severity::Info` issues carrying their skip code;
   - give a video without chapters a `NO_CHAPTERS` **warning**;
   - push a `CutListReport` for each chapter source.
+
+  Done 2026-12-11. Skipped chapters are reported in `cut_lists[].skipped` (code and message), as contracts/json-output.md specifies, rather than as `Severity::Info` issues: `Severity` has no info level, and adding one would touch every issue consumer for no extra information.
 
   In `core/plan/mod.rs` `plan_with_targets`: if no job was planned and every chapter source
   reported `NO_CHAPTERS`, promote those warnings to errors.
@@ -255,14 +259,16 @@ scenarios 1–5 say.
   `cli/commands/clip.rs` builds `CutSource::Chapters` for every input. In `execute()`, check
   `plan.no_chapters_only()` before the generic `INVALID_INPUT` return, and return 5 (`batch`
   shares `execute()`).
-- [ ] T018 [US1] `cli/render.rs`:
+- [X] T018 [US1] `cli/render.rs`:
   - the dry-run text adds the origin column and a `skipped:` list per cut-list source
     (contracts/cli.md);
   - the JSON gets `cut_lists[]`;
   - every displayed title and name goes through `display_safe`.
 
   Update `docs/api/cli-reference.md`'s exit-code table with 5, including the Windows note.
-- [ ] T019 [US1] Make T012–T014 pass. Record the SC-003 time in `validation.md`.
+- [X] T019 [US1] Make T012–T014 pass. Record the SC-003 time in `validation.md`.
+
+  Done 2026-12-11. SC-003: 0.62 s (validation.md).
 - [ ] T020 [US1] Story review (constitution, Development Workflow):
   - run `senior-code-reviewer`, and `security-auditor` (the new ffprobe argv; chapter titles in
     file names and on the terminal), on this story's diff;
@@ -593,6 +599,7 @@ The `bridge.rs` test shows that the CLI and the desktop give the same clips (SC-
 - [ ] T057 [US5] Manifests, in `core/input/manifest_json.rs` and `manifest_csv.rs`:
   - add the fields and columns `chapters`, `cut_list`, `cut_list_kind`, `edl_source` and `from`;
   - make `clips`, `chapters` and `cut_list` mutually exclusive;
+  - test (moved from T014): `batch` with a manifest whose `chapters` sources have no chapters exits 5;
   - resolve cut-list paths against the manifest's folder, and read them through
     `input::read_capped`;
   - have both writers write the new fields.

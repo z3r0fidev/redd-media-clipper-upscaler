@@ -6,6 +6,8 @@ use std::io::Write;
 use std::sync::{Arc, Mutex};
 
 use indicatif::{MultiProgress, ProgressBar, ProgressDrawTarget, ProgressStyle};
+use rmedia_core::cutlist::display_safe;
+use rmedia_core::error::SkipCode;
 use rmedia_core::event::{Event, EventSink, JobId, JobMeasure, JobOutcome, RunSummary};
 use rmedia_core::pathser::lossy;
 use rmedia_core::plan::ffargs::display_args;
@@ -96,10 +98,11 @@ impl Output {
             println!("#{:<3} {status}: {}", j.id, j.output.display());
             let how = j.mode().map_or_else(|| j.kind().to_owned(), |m| format!("{m:?}").to_lowercase());
             println!(
-                "     from {}  {} → {}  [{how}]",
+                "     from {}  {} → {}  [{how}]{}",
                 j.source.display(),
                 j.requested.start,
-                j.requested.end
+                j.requested.end,
+                cut_origin(&j.origin).map(|o| format!("  {o}")).unwrap_or_default()
             );
             if let Some(p) = j.predicted()
                 && p.start != j.requested.start
@@ -155,6 +158,18 @@ impl Output {
                 for c in j.commands() {
                     println!("     {} {}", program_name(c.program), shell_words(&display_args(&c.args)));
                 }
+            }
+        }
+        for c in &plan.cut_lists {
+            let s = if c.clips == 1 { "" } else { "s" };
+            let from = c.file.as_deref().map_or_else(|| c.kind.clone(), file_name);
+            println!("plan: {} clip{s} from {} ({from})", c.clips, file_name(&c.source));
+            // Unselected chapters are listed only with --verbose (contracts: data-model.md › SkipCode).
+            for k in c.skipped.iter().filter(|k| self.verbose > 0 || k.code != SkipCode::NotSelected) {
+                println!("skipped: {}: {} ({})", k.origin, k.code, display_safe(&k.message));
+            }
+            for n in &c.notes {
+                println!("note: {}", display_safe(n));
             }
         }
         for i in plan.issues.iter().filter(|i| i.severity == Severity::Warning) {
@@ -428,7 +443,7 @@ fn origin_fields(o: &Origin, v: &mut serde_json::Map<String, Value>) {
         Origin::Chapter { number, title } => {
             v.insert("chapter".into(), json!(number));
             if let Some(t) = title {
-                v.insert("title".into(), json!(rmedia_core::cutlist::display_safe(t)));
+                v.insert("title".into(), json!(display_safe(t)));
             }
         }
         Origin::EdlEvent { file, line, event, reel, clip_name } => {
@@ -691,7 +706,18 @@ fn plan_doc(plan: &Plan) -> Value {
     if let Some(t) = &plan.smart {
         doc["smart"] = json!(t);
     }
+    if !plan.cut_lists.is_empty() {
+        doc["cut_lists"] = json!(plan.cut_lists);
+    }
     doc
+}
+
+/// A job's origin when it came from chapters or a cut list (shown in the dry run).
+fn cut_origin(o: &Origin) -> Option<String> {
+    match o {
+        Origin::Chapter { .. } | Origin::EdlEvent { .. } | Origin::ListLine { .. } => Some(o.to_string()),
+        _ => None,
+    }
 }
 
 /// A fit job's result (feature 005, contracts/cli.md): its size against the cap, the size and
