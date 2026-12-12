@@ -96,7 +96,9 @@ pub fn load_with(
 /// Parses an in-memory manifest (the desktop app's queue). Relative paths resolve against `base`.
 /// The queue holds explicit clips only: a `cut_list` in it is refused unread.
 pub fn from_value(base: &Path, value: &Value, defaults: &Options) -> Result<BatchRequest, Vec<Issue>> {
-    let refuse = |_: &Path| Err("a cut list can't be read from here; import it instead".to_owned());
+    let refuse = |_: &Path| -> Result<PathBuf, String> {
+        Err("a cut list can't be read from here; import it instead".to_owned())
+    };
     parse_with(&base.join("queue.json"), &value.to_string(), defaults, &refuse)
 }
 
@@ -356,8 +358,9 @@ fn cut_list(
     if edl_source.is_some() && kind.is_some_and(|k| k != CutListKind::Edl) {
         return Err(vec![issue(file, &at("edl_source"), not_edl.into())]);
     }
-    let list = resolve(base, &l.path);
-    policy(&list).map_err(|m| vec![issue(file, &at("path"), m)])?;
+    // The policy says which path to read: the desktop's checked, canonical one (no swap between
+    // the check and the read).
+    let list = policy(&resolve(base, &l.path)).map_err(|m| vec![issue(file, &at("path"), m)])?;
     let cuts = crate::cutlist::load(&list, kind, edl_source)?;
     if edl_source.is_some() && !matches!(&cuts, CutSource::List(c) if c.kind == CutListKind::Edl) {
         return Err(vec![issue(file, &at("edl_source"), format!("{not_edl}; {} isn't one", list.display()))]);

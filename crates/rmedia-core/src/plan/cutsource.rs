@@ -107,6 +107,19 @@ impl Planner<'_> {
                 ),
             );
         }
+        // One error per EDL, not one per event, when its FCM disagrees with the video's start
+        // timecode (senior review 006 T064 M1).
+        let mismatch = selection.kept.iter().find_map(|e| match &e.start {
+            TimeRef::Timecode(t) => tb.edl_mismatch(t.drop),
+            _ => None,
+        });
+        if let (Some(why), CutListKind::Edl) = (mismatch, list.kind) {
+            return self.error(
+                &source.origin,
+                IssueCode::InvalidInput,
+                format!("{} {why}", list.file.display()),
+            );
+        }
         let mut skipped = list.skipped.clone();
         skipped.extend(selection.skipped);
         // The file's own notes (ignored tag columns), like its warnings, once (senior review

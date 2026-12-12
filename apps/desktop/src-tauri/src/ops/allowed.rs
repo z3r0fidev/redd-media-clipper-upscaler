@@ -55,6 +55,12 @@ impl Allowed {
         Self::key(p).is_some_and(|(_, k)| self.lists.contains(&k))
     }
 
+    /// The canonical path of a picked list, to read it by the path that was checked (security
+    /// review 006 T064 L1); `None` when it wasn't picked as a list.
+    pub(super) fn list_path(&self, p: &Path) -> Option<PathBuf> {
+        Self::key(p).and_then(|(c, k)| self.lists.contains(&k).then_some(c))
+    }
+
     /// Where a clip may be written: inside a folder the user picked, or next to a source the user
     /// picked (the default `clips/` folder and template sub-folders).
     pub(super) fn may_write(&self, output: &Path, source: &Path) -> bool {
@@ -80,9 +86,35 @@ impl Allowed {
     }
 }
 
+/// A Windows network path (`\\server\share`, `\\?\UNC\…`). Refused by its text before any file
+/// system call, so a hostile manifest can't make the app contact a server it names (and send it
+/// the user's NTLM hash) just by being opened (security review 006 T064 L2). Never true on Unix.
+pub(super) fn is_network_path(p: &Path) -> bool {
+    use std::path::{Component, Prefix};
+    matches!(
+        p.components().next(),
+        Some(Component::Prefix(pre)) if matches!(pre.kind(), Prefix::UNC(..) | Prefix::VerbatimUNC(..))
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Security review 006 T064 L2: network paths are refused by their text, before any file
+    /// system call. Unix has no such paths.
+    #[test]
+    fn network_paths_are_recognised() {
+        assert!(!is_network_path(Path::new("/srv/share/cuts.txt")));
+        assert!(!is_network_path(Path::new("cuts.txt")));
+        #[cfg(windows)]
+        {
+            assert!(is_network_path(Path::new(r"\\attacker\s\x.txt")));
+            assert!(is_network_path(Path::new(r"\\?\UNC\attacker\s\x.txt")));
+            assert!(!is_network_path(Path::new(r"C:\cuts\x.txt")));
+            assert!(!is_network_path(Path::new(r"\\?\C:\cuts\x.txt")));
+        }
+    }
 
     #[test]
     pub(super) fn may_write_rejects_parent_dir_escapes() {

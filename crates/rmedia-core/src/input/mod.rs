@@ -6,7 +6,7 @@ pub mod manifest_json;
 pub mod pathlist;
 
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// The largest clip list, manifest or path list read (security L4): far above any real one
 /// (a 16 MiB clip list holds about 400,000 clips), and it bounds memory for a hostile file.
@@ -15,11 +15,11 @@ pub const MAX_INPUT_BYTES: u64 = 16 * 1024 * 1024;
 /// Decides whether a manifest may read the cut list it names (`cut_list.path`): `Err` with why
 /// not, before the file is opened. The CLI reads any; the desktop only files the user chose
 /// (contracts/manifest.md › Security), because parse errors quote the file's lines.
-pub type CutListPolicy<'a> = &'a dyn Fn(&Path) -> Result<(), String>;
+pub type CutListPolicy<'a> = &'a dyn Fn(&Path) -> Result<PathBuf, String>;
 
-/// The CLI's policy: every cut list a manifest names may be read.
-pub fn any_cut_list(_: &Path) -> Result<(), String> {
-    Ok(())
+/// The CLI's policy: every cut list a manifest names may be read, by the path it names.
+pub fn any_cut_list(p: &Path) -> Result<PathBuf, String> {
+    Ok(p.to_path_buf())
 }
 
 /// Reads a user-supplied input file, refusing one larger than [`MAX_INPUT_BYTES`]. The read

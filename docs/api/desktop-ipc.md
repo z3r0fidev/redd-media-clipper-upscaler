@@ -37,7 +37,7 @@ canonical path is what the command then uses.
 | Granted by | Grants |
 |---|---|
 | `pick_files` with `kind: "video"` | Those files |
-| `pick_files` with `kind: "cliplist"` or `"manifest"` | Permission to parse those files as lists (not to read them as media) |
+| `pick_files` with `kind: "cliplist"`, `"cutlist"` or `"manifest"` | Permission to parse those files as lists (not to read them as media) |
 | `pick_folder` | The folder and everything under it |
 | Drag-and-drop onto the window | Dropped files and folders (registered in Rust before the page is notified) |
 | Command line (`rmedia-desktop FILE|FOLDER…`) | Those paths |
@@ -50,6 +50,12 @@ Further rules:
 - Planned clip outputs must be inside a picked folder or under the source's own folder (for
   example the default `clips/` sub-folder). `plan` adds an `INVALID_INPUT` issue for any other
   output: `<output> is outside the folders you chose; pick the output folder in Settings`.
+- A manifest's `cut_list.path` (0.6.0) is read only if it was picked as a list, or it is a
+  `.txt`, `.edl` or `.csv` file inside a picked folder. Anything else is refused unread, because
+  parse errors quote lines of the file: `<path> was not opened in rmedia; open it with Import cut
+  list… (or pick its folder) first`. A manifest video with `chapters` or `cut_list` is probed
+  only if it has a video extension and is allowed:
+  `<path>: chapters and cut lists apply only to a video file`.
 - A path that is not allowed is refused with:
   `<path> was not opened in rmedia (use Add files/folder or drag it in)`.
 
@@ -59,16 +65,20 @@ Further rules:
 |---|---|---|---|
 | `doctor` | — | `DoctorReport` | Re-locates the engine and caches it |
 | `take_opened` | — | `string[]` | Paths given on the command line; returns them once, then empty |
-| `pick_files` | `kind: "video" \| "cliplist" \| "manifest"` | `string[]` | Native multi-file dialog. Filters: video extensions / `txt` / `json`+`csv`. |
+| `pick_files` | `kind: "video" \| "cliplist" \| "cutlist" \| "manifest"` | `string[]` | Native multi-file dialog. Filters: video extensions / `txt` / `txt`+`edl`+`csv` (0.6.0) / `json`+`csv`. |
 | `pick_folder` | — | `string \| null` | Native folder dialog |
 | `pick_save_path` | `defaultName: string` | `string \| null` | Native save dialog (filter `json`, `csv`) |
 | `probe` | `path` | `MediaInfo` | Requires an allowed path |
 | `scan` | `scanId: string`, `roots: string[]`, `options: ScanOptions`, `onEvent: Channel<ScanEvent>` | `ScanResult` | Roots must be allowed. Rejected with `"cancelled"` when cancelled. The folders `clips`, `upscaled` and `gifs` are always added to `exclude_dir_names` on the Rust side (0.4.0, issue #37). |
 | `cancel_scan` | `scanId` | — | |
-| `parse_time` | `text` | `number` | Core time grammar; positions only |
+| `parse_time` | `text` | `number` | Core time grammar; positions only. Timecode and frame numbers need a source and are refused here: use `resolve_time` |
+| `resolve_time` | `text`, `path`, `end: boolean`, `startTimecode?: string` | `ResolvedField` `{seconds, frame?, written?, length, to_end}` | 0.6.0. Requires an allowed path. Any time the core grammar accepts, timecode and frame numbers included, resolved against the source (its frame rate and start timecode; `startTimecode` overrides it). `length`: an end written as `+…`, and `seconds` is the length; `to_end`: `end`. Errors are the CLI's messages (`frame 25 doesn't exist at 25 frames per second (00 to 24)`). The probe is cached per source |
+| `chapters` | `path` | `ChapterRow[]` `{number, start, end, title?}` | 0.6.0. Requires an allowed path. The source's chapters, empty when it has none |
+| `load_cut_list` | `path`, `kind?`, `sources: string[]`, `edlSource?` | `CutImport` `{manifest, cut_lists, warnings, edl_sources}` | 0.6.0. The list must have been picked as `cutlist` (or `cliplist`), and the sources must be allowed. `kind`: `auto` (default), `clips`, `youtube`, `edl`, `losslesscut`, `losslesscut-frames`. `manifest` holds explicit clips, each with its `from` origin and transition; `cut_lists` the reports with their skipped entries. An EDL with several sources, none matching `sources`, returns `manifest: null` and the `edl_sources` to choose from |
+| `cut_by_chapters` | `sources: string[]`, `select?: string`, `titles?: string[]` | `CutImport` | 0.6.0. Sources must be allowed. One clip per selected chapter, with its `from` origin |
 | `parse_end` | `text` | `number \| string` | Position → number; `"end"`; duration → `"+<seconds>"` |
 | `load_cliplist` | `path`, `sources: string[]` | `Manifest` | The list must have been picked as `cliplist`, and the sources must be allowed. Applies the list to every source. |
-| `load_manifest` | `path` | `Manifest` | Must have been picked as `manifest`; `.json` or `.csv`. Keeps the manifest's own `defaults`. Its video files become allowed. |
+| `load_manifest` | `path` | `Manifest` | Must have been picked as `manifest`; `.json` or `.csv`. Keeps the manifest's own `defaults`. Its video files become allowed. Since 0.6.0, videos with `chapters` or `cut_list` are expanded into explicit clips with their `from` origins (see the path rules above), planned with `on_exists: rename` so an existing output never refuses the import |
 | `export_manifest` | `manifest: Manifest`, `path` | — | `path` must come from `pick_save_path`. `.csv` → CSV with options folded per row. Otherwise JSON: the Settings `defaults` are folded into the manifest's `defaults`, with the queue's own values winning (`ops::with_settings_defaults`), so `rmedia batch` reproduces the app's run. |
 | `plan` | `manifest: Manifest` | `Plan` | Validates and plans the queue. The plan is stored under `plan.run_id` for `run`. |
 | `run` | `runId`, `onEvent: Channel<Event>` | `RunSummary` | Runs the stored plan once (it is removed). Refused if the plan has errors. |
@@ -103,6 +113,13 @@ runs ([File Formats › JSON manifest](file-formats.md#json-manifest-v1)). `plan
 `manifest_json::from_value`, with **Settings** defaults layered below the manifest's `defaults`.
 Exporting the queue and running `rmedia batch` on the result produces byte-identical clips
 (SC-008, `tests/bridge.rs::gui_and_cli_outputs_are_identical`).
+
+Since 0.6.0, imported clips carry a `from` origin and keep their times as written (timecode and
+frame numbers stay as typed), and a video may carry `start_timecode`. Chapters, EDLs, YouTube
+text and LosslessCut CSVs give the same starts, ends, names and order as the CLI (SC-006,
+`tests/bridge.rs`). One difference: clips expanded from chapters in the app take `{index}` from
+their row in the queue, so after a selection that skips chapter 4, chapter 5 is `_004_` in the
+app and `_005_` from `rmedia clip --chapters`.
 
 ### Settings
 

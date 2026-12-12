@@ -669,7 +669,7 @@ The `bridge.rs` test shows that the CLI and the desktop give the same clips (SC-
 
 ## Phase 8: Polish & Cross-Cutting Concerns
 
-- [ ] T062 [P] Docs, following the docs-agent standards in `~/.claude/docs-agent`:
+- [X] T062 [P] Docs, following the docs-agent standards in `~/.claude/docs-agent`:
   - `docs/user/cli-guide.md`: add timecode and `Nf` to the "Write Times" table, with the shell
     quoting of `;`, and a new section "Cut by chapters or a cut list";
   - `docs/api/cli-reference.md`: the new flags, and exit 5;
@@ -682,9 +682,9 @@ The `bridge.rs` test shows that the CLI and the desktop give the same clips (SC-
   - `docs/releases/0.6.0-dev.md`;
   - the feature list in `README.md` and `docs/README.md`;
   - 006 progress in `docs/roadmap.md`.
-- [ ] T063 [P] Run quickstart.md end to end on Linux, and the Windows checks through CI and the
+- [X] T063 [P] Run quickstart.md end to end on Linux, and the Windows checks through CI and the
   MinGW check. Record the results in `specs/006-cut-lists/checklists/validation.md`.
-- [ ] T064 Final review of the whole feature (each story has already had its own review):
+- [X] T064 Final review of the whole feature (each story has already had its own review):
   - `senior-code-reviewer`: architecture against the constitution, the FR-005 guarantee across
     all stories, `plan/cutsource.rs`'s complexity;
   - `security-auditor`: the whole parser surface and the desktop allow-list end to end.

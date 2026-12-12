@@ -127,7 +127,38 @@ impl TimeBase {
         let (TimeRef::Timecode(tc), Ok(Some(start)), Some(nominal)) = (r, &self.start, self.nominal) else {
             return false;
         };
+        if tc.drop != start.drop {
+            return false; // a mismatch, not an earlier timeline: `mismatch` says so
+        }
         matches!((tc.to_frame(nominal), start.to_frame(nominal)), (Ok(n), Ok(s)) if n < s)
+    }
+
+    /// Why a timecode position can't be counted from the video's start timecode: one is
+    /// drop-frame and the other isn't, so their labels aren't the same count (senior review 006
+    /// T064 M1). `None` when they agree, or when there is no start timecode.
+    pub fn mismatch(&self, tc: &Timecode) -> Option<String> {
+        let Ok(Some(start)) = &self.start else { return None };
+        if tc.drop == start.drop {
+            return None;
+        }
+        let kind = |drop: bool| if drop { "drop-frame" } else { "non-drop-frame" };
+        Some(format!(
+            "{tc} is {} timecode but the video's start timecode {start} is {}: write it with '{}' before the frames, or set the start with --start-timecode",
+            kind(tc.drop),
+            kind(start.drop),
+            if start.drop { ';' } else { ':' }
+        ))
+    }
+
+    /// [`Self::mismatch`] for a whole EDL, whose `FCM` sets the flavour of every event.
+    pub fn edl_mismatch(&self, drop: bool) -> Option<String> {
+        let Ok(Some(start)) = &self.start else { return None };
+        (drop != start.drop).then(|| {
+            let (fcm, other) = if drop { ("DROP FRAME", "non-drop-frame") } else { ("NON-DROP FRAME", "drop-frame") };
+            format!(
+                "is FCM: {fcm}, but the video's start timecode {start} is {other}: export the EDL in {other}, or set the start with --start-timecode"
+            )
+        })
     }
 
     /// The frame count a timecode names, as a position (`position`: the start timecode is
@@ -149,6 +180,9 @@ impl TimeBase {
             Ok(Some(s)) => s,
             Err(why) => return Err(ResolveError(why.clone())),
         };
+        if let Some(why) = self.mismatch(tc) {
+            return Err(ResolveError(why));
+        }
         let s = at(start).map_err(|e| ResolveError(format!("the start timecode {start}: {e}")))?;
         n.checked_sub(s).ok_or_else(|| {
             ResolveError(format!("{tc} is before the video's start timecode {start} (use --start-timecode none to count from 00:00:00:00)"))
@@ -483,6 +517,24 @@ mod tests {
         // An override of `none` ignores the tag.
         let none = TimeBase::new(Some((25, 1)), false, Ok(None));
         assert_eq!(at(&none, "00:00:10:00").unwrap().at, Ts::from_micros(10_000_000));
+    }
+
+    /// Senior review 006 T064 M1: `:` and `;` labels count differently, so a position in one
+    /// isn't counted from a start timecode in the other (it was 4.6 s off per hour).
+    #[test]
+    fn mixed_drop_and_non_drop_are_refused() {
+        let df = tb((30000, 1001), Some("01:00:00;00"));
+        let e = at(&df, "01:00:01:00").unwrap_err();
+        assert!(e.0.contains("non-drop-frame timecode") && e.0.contains("write it with ';'"), "{e}");
+        assert_eq!(at(&df, "01:00:01;00").unwrap().frame, Some(30));
+        assert!(!df.before_start(&TimeRef::parse("00:59:00:00").unwrap()));
+        let ndf = tb((30000, 1001), Some("01:00:00:00"));
+        let e = at(&ndf, "01:00:10;00").unwrap_err();
+        assert!(e.0.contains("drop-frame timecode") && e.0.contains("write it with ':'"), "{e}");
+        assert_eq!(at(&ndf, "01:00:10:00").unwrap().frame, Some(300));
+        // Frame numbers don't involve the start timecode, and neither do lengths.
+        assert!(at(&df, "250f").is_ok());
+        assert_eq!(df.timecode_frames(&tc("00:00:01:00"), false), Ok(30));
     }
 
     #[test]

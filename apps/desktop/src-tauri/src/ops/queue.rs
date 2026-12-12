@@ -24,9 +24,10 @@ impl AppState {
 
     /// A clip list applied to `sources`, returned as a manifest (the queue format).
     pub fn load_cliplist(&self, list: &Path, sources: &[PathBuf]) -> OpResult<Value> {
-        if !lock(&self.allowed).is_list(list) {
-            return Err("open the clip list with Import list…".into());
-        }
+        let Some(list) = lock(&self.allowed).list_path(list) else {
+            return Err("open the clip list with Import cut list…".into());
+        };
+        let list = list.as_path();
         for s in sources {
             self.require_allowed(s)?;
         }
@@ -63,8 +64,12 @@ impl AppState {
         }
         .map_err(issues_text)?;
         // A manifest may only grant access to video files it names (not arbitrary files).
-        let videos: Vec<PathBuf> =
-            req.sources.iter().map(|s| s.path.clone()).filter(|p| is_video_name(p) && p.is_file()).collect();
+        let videos: Vec<PathBuf> = req
+            .sources
+            .iter()
+            .map(|s| s.path.clone())
+            .filter(|p| is_video_name(p) && !super::allowed::is_network_path(p) && p.is_file())
+            .collect();
         {
             let mut a = lock(&self.allowed);
             for v in &videos {

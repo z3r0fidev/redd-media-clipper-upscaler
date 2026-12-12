@@ -316,17 +316,14 @@ mod tests {
         assert_eq!(l.entries[3].origin.to_string(), "/w/llc.csv:5");
     }
 
-    /// Story 4 scenario 4: names exactly as LosslessCut wrote them.
+    /// Story 4 scenario 4: names as LosslessCut wrote them (a line break becomes a space: T064 L4).
     #[test]
     fn quoted_names_bom_and_crlf() {
         let l = p(
             "\u{feff}Start,End,Name\r\n1,2,\"a, \"\"b\"\"\"\r\n3,4, spaced \r\n5,6,\"two\nlines\"\r\n7,8,\r\n",
         );
         let names: Vec<_> = l.entries.iter().map(|e| e.name.clone()).collect();
-        assert_eq!(
-            names,
-            [Some("a, \"b\"".into()), Some(" spaced ".into()), Some("two\nlines".into()), None]
-        );
+        assert_eq!(names, [Some("a, \"b\"".into()), Some(" spaced ".into()), Some("two lines".into()), None]);
         assert_eq!(l.entries[3].origin.to_string(), "/w/llc.csv:6");
     }
 

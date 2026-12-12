@@ -186,18 +186,25 @@ The queue lists each video that has clips, with one row per clip. The header sho
 number of clips.
 
 If you have more than one source, **Add all to queue** (at the bottom of the **Sources** pane) adds
-every readable source to the queue so that you can import a clip list for all of them.
+every readable source to the queue so that you can import a cut list for all of them.
 
 ### Edit start and end times
 
 Each clip row has a **Start** box and an **End** box. Select a box, type a new value, and then
 press `Tab` or select somewhere else to apply it.
 
-* **Start** accepts a time such as `90`, `1:30`, `00:01:30.500` or `1m30s`.
+* **Start** accepts a time such as `90`, `1:30`, `00:01:30.500` or `1m30s`, SMPTE timecode
+  such as `00:01:30:12` (drop-frame: `00:01:30;12`), or a frame number such as `2262f`.
 * **End** accepts any of these:
   * a time, for example `2:00`: the clip ends at that point;
-  * `+` and a duration, for example `+15`: the clip lasts that long;
+  * `+` and a duration, for example `+15` or `+150f`: the clip lasts that long;
   * `end`: the clip runs to the end of the video. An empty box also means `end`.
+
+Timecode and frame numbers count at the video's own frame rate, from its start timecode. Under a
+box that holds one, the queue shows the time it stands for and its frame, for example
+`00:00:01.480 · frame 37`, and the box keeps the text as you typed it. A value that doesn't exist
+in that video, such as frame 30 of a second at 25 frames per second, is shown in red with the
+reason, for example `frame 30 doesn't exist at 25 frames per second (00 to 24)`.
 
 If the text is not valid, the box is highlighted, and pointing at it shows the reason. The queue
 keeps the previous value until you enter a valid one.
@@ -223,18 +230,48 @@ accurate mode), and again to go back.
 Select **×** next to the video name to remove the
 video and all its clips from the queue.
 
-### Import a clip list
+### Import a cut list
 
-A clip list is a text file with one clip per line. For the format, see
-[Use a clip list](cli-guide.md#cut-many-clips-from-a-clip-list).
+A cut list is a file of cut points made somewhere else: a clip list, the chapter list from a
+YouTube description, an EDL exported from a video editor, or a LosslessCut CSV. For the formats,
+see [File Formats › Cut Lists](../api/file-formats.md#cut-lists).
 
 1. Select the source the list belongs to.
-2. Select **Import list…** in the **Queue** header.
-3. Choose a `.txt` file.
+2. Select **Import cut list…** in the **Queue** header.
+3. Under **Kind**, keep **Auto**, or choose **Clip list**, **YouTube chapters**, **EDL**,
+   **LosslessCut CSV** or **LosslessCut CSV (frames)**. **Auto** recognises EDLs and LosslessCut
+   CSVs; choose YouTube chapters and LosslessCut frame numbers yourself.
+4. Select **Choose…** and pick a `.txt`, `.edl` or `.csv` file.
+5. Select **Import**.
 
-The clips are added to the selected source. If no source is selected, the clips are added to every
+The clips are added to the selected source. If no source is selected, they are added to every
 video in the queue. If the list has errors, a message shows the file, the line number and the
 problem, and nothing is imported.
+
+If an EDL cuts several sources and none is named like the video, the dialog shows an
+**EDL source** list: choose the source to cut and select **Import** again.
+
+Each imported row shows where it came from, for example `cuts.edl event 002` or `yt.txt:3`. A
+clip that an EDL joins with a dissolve or wipe has a badge such as `dissolve 10`: the clip is
+the incoming shot, cut without the effect. You can edit, rename and remove imported rows like
+any other, and move them with **↑** and **↓**.
+
+### Cut by chapters
+
+If a video has chapters (common in MKV and MP4 files from recorders and editors), you can make
+one clip per chapter:
+
+1. Select the video in **Sources**.
+2. Select **Cut by chapters…**.
+3. Untick the chapters you don't want. All are ticked to start with.
+4. Select **Add N clips**.
+
+Each clip is named after its chapter's title and shows the chapter, for example
+`chapter 3 "Setup"`. A video without chapters says so, and nothing is added.
+
+The `{index}` in output names is the clip's position in the queue. If you skip chapter 4,
+chapter 5 is saved as `…_004_…` by the app, while `rmedia clip --chapters-select` would name it
+`…_005_…` after the chapter's number.
 
 ### Export the queue
 
@@ -529,10 +566,13 @@ shown in red.
 | The label shows **Preview copy** or **Still frames** | See [Playback modes](troubleshooting.md#the-player-shows-preview-copy-or-still-frames). |
 | A clip is **Skipped** with `output already exists` | See [Output already exists](troubleshooting.md#skipped-output-already-exists). |
 | **Select a source first** when importing a list | Add a video and select it, then import again. |
+| `… has no chapters` after **Cut by chapters…** | The video has no embedded chapters. See [No chapters](troubleshooting.md#has-no-chapters). |
+| A time box shows a red value such as `frame 30 doesn't exist at 25 frames per second` | See [Timecode errors](troubleshooting.md#timecode-and-frame-number-errors). |
+| `… was not opened in rmedia; open it with Import cut list… (or pick its folder) first` when opening a manifest | The manifest names a cut list you have not opened. Import it with **Import cut list…**, or add its folder with **Add folder**, then open the manifest again. |
 
 ## Related Information
 
 * [Getting Started](getting-started.md)
 * [Command-Line Guide](cli-guide.md)
 * [Troubleshooting](troubleshooting.md)
-* [File Formats Reference](../api/file-formats.md): clip lists and manifests
+* [File Formats Reference](../api/file-formats.md): clip lists, cut lists and manifests

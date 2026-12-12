@@ -27,7 +27,7 @@ documents:
 
 | Command | Purpose |
 |---|---|
-| `rmedia clip` | Cut clips from one or more videos or folders: one clip with `-s`/`-e`/`-d`, or many with `-l LIST`. |
+| `rmedia clip` | Cut clips from one or more videos or folders: one clip with `-s`/`-e`/`-d`, many with `-l LIST`, or one per chapter with `--chapters`. |
 | `rmedia upscale` | Make videos phone-ready: scale and reframe each whole video to a device preset. Added in 0.2.0 (unreleased). |
 | `rmedia batch` | Run a batch manifest (`.json` or `.csv`) that lists many videos and their clips. |
 | `rmedia scan` | Find the videos in folders (recursively) and list them. |
@@ -48,8 +48,31 @@ Every time value (`-s`, `-e`, clip lists and manifests) uses the same format:
 | `1h2m3.5s`, `1m30s`, `90s`, `500ms` | Units: `h`, `m`, `s`, `ms`, largest first, each used once |
 | `end` | The end of the video (end times only) |
 | `+15`, `+1:00` | A duration rather than an end point (end times only) |
+| `01:00:10:12` | SMPTE timecode: hours, minutes, seconds and frames (0.6.0) |
+| `'00:09:59;28'` | Drop-frame timecode, at 29.97 and 59.94 fps only: a `;` before the frames, in quotes (0.6.0) |
+| `1234f`, `+150f` | A frame number, counted from `0f`; with `+`, a length in frames (0.6.0) |
 
 Negative times are not allowed. Time `0` is the first video frame.
+
+Timecode and frame numbers count at the video's own frame rate. Timecode counts from the video's
+start timecode, which cameras and editors often set to `01:00:00:00`. To count from somewhere
+else, add `--start-timecode 01:00:00:00`, or `--start-timecode none` to count from
+`00:00:00:00`. Write timecode in the same kind as the start timecode: with `;` when the video's
+is drop-frame, with `:` otherwise (a mix is refused). The dry run shows what each one resolves
+to:
+
+```text
+$ rmedia clip plain.mp4 -s 00:00:10:12 -e 500f --mode accurate --dry-run
+#1   would write: /home/me/clips/plain_001_00-00-10.480_00-00-20.000.mp4
+     from /home/me/plain.mp4  00:00:10.480 → 00:00:20.000  [accurate]
+     as written: 00:00:10:12 (frame 262) → 500f (frame 500)
+```
+
+> **Note:** Shells treat `;` as the end of a command, so always quote drop-frame timecode:
+> `-s '00:09:59;28'` (PowerShell and `cmd` too: `-s "00:09:59;28"`).
+
+Use `--mode accurate` or `--mode smart` when the exact frame matters: fast mode starts at the
+keyframe before the start.
 
 ## Cut One Clip
 
@@ -146,7 +169,114 @@ line number, cuts nothing, and exits with code `3`:
 error: /home/me/bad.txt:1: invalid time "0:1x": expected seconds, [HH:]MM:SS[.mmm] or 1h2m3s
 ```
 
+Times in a clip list may also be timecode or frame numbers (see [Write times](#write-times)).
+`-l` also reads YouTube chapter text, EDLs and LosslessCut CSVs: see
+[Cut by chapters or a cut list](#cut-by-chapters-or-a-cut-list).
+
 Full format details: [File Formats Reference](../api/file-formats.md).
+
+## Cut by Chapters or a Cut List
+
+Added in 0.6.0. Cut points often exist already: as chapters inside the video, as the chapter list
+in a YouTube description, as an EDL exported from a video editor, or as a LosslessCut project.
+rmedia turns each into clips, so `--mode`, `--upscale`, `--gif`, `--fit`, `--name` and `-o` work
+as usual. Preview with `--dry-run` first: every clip shows where it came from.
+
+### Cut one clip per chapter
+
+```bash
+# every chapter, named after its title
+rmedia clip talk.mkv --chapters
+
+# chapters 2 and 4 to 6 only
+rmedia clip talk.mkv --chapters-select 2,4-6
+
+# the chapter called "Q&A", whatever its number
+rmedia clip talk.mkv --chapters-title "q&a"
+```
+
+```text
+$ rmedia clip talk.mkv --chapters-select 2,4 --mode accurate --dry-run
+#1   would write: /home/me/clips/talk_002_Setup.mkv
+     from /home/me/talk.mkv  00:00:02.000 → 00:00:04.000  [accurate]  chapter 2 "Setup"
+#2   would write: /home/me/clips/talk_004_Outro.mkv
+     from /home/me/talk.mkv  00:00:07.000 → 00:00:10.000  [accurate]  chapter 4 "Outro"
+plan: 2 clips from talk.mkv (chapters)
+2 clip(s) planned, 0 would be skipped. Nothing was written (dry run).
+```
+
+The number in the name is the chapter's number, so a selection keeps it. A video without
+chapters is skipped with a warning. If no input has chapters, nothing is cut and rmedia exits with
+code `5`.
+
+### Use a YouTube chapter list
+
+Save the chapter lines from the description to a text file:
+
+```text
+0:00 Intro
+1:30 - Setup
+[12:05] Result
+```
+
+```bash
+rmedia clip stream.mp4 --list chapters.txt --list-kind youtube
+```
+
+Each chapter runs to the start of the next, and the last to the end of the video. Name the kind
+with `--list-kind youtube`: rmedia never guesses it, and reads the file as a clip list otherwise.
+It warns (and still cuts) when the list wouldn't work on YouTube: a first chapter after `0:00`,
+fewer than 3 chapters, or one under 10 seconds.
+
+### Use an EDL from a video editor
+
+Export the timeline from your editor as a CMX3600 EDL, then:
+
+```bash
+rmedia clip plain.mp4 --list cuts.edl --mode accurate --dry-run
+```
+
+```text
+#2   would write: /home/me/clips/plain_002_plain.mp4
+     from /home/me/plain.mp4  00:00:08.320 → 00:00:08.720  [accurate]  /home/me/cuts.edl:6 event 002  dissolve 10
+     as written: 00:00:08:08 (frame 208) → 00:00:08:18 (frame 218)
+plan: 2 clips from plain.mp4 (cuts.edl, FCM NON-DROP FRAME)
+skipped: /home/me/cuts.edl:9 event 003: EDL_AUDIO_ONLY (audio only)
+```
+
+(Shortened: clip 1 and one skipped line are left out.) Each clip is named after its
+`FROM CLIP NAME`, here the source file itself.
+
+* Each video event becomes a clip over its source in and out points. Audio-only events, black,
+  bars and other events with nothing to cut are skipped with the reason.
+* A dissolve or wipe is cut as the incoming shot, without the effect, and marked `dissolve 10`.
+* An EDL's times are the video's own timecode. If every event falls outside the video, the editor
+  probably gave it the start `01:00:00:00`: add `--start-timecode 01:00:00:00`.
+* If the EDL cuts several sources, rmedia keeps the events named like the video. To choose
+  another, add `--edl-source NAME` with a name the error message lists.
+
+### Use a LosslessCut project
+
+Export the segments from LosslessCut as a CSV file, then:
+
+```bash
+rmedia clip match.mp4 --list segments.csv
+```
+
+rmedia recognises LosslessCut's `Start,End,Name` header. A segment without an end runs to the end
+of the video. For a CSV of frame numbers, add `--list-kind losslesscut-frames`.
+
+### In a batch manifest
+
+A manifest video can name its chapters or a cut list instead of clips:
+
+```json
+{"version":1,"videos":[
+  {"input":"talk.mkv","chapters":"all"},
+  {"input":"interview.mov","cut_list":{"path":"cuts.edl"},"start_timecode":"01:00:00:00"}]}
+```
+
+See [File Formats › Cut lists in manifests](../api/file-formats.md#cut-lists-in-manifests).
 
 ## Cut Clips From Every Video in a Folder
 
@@ -463,6 +593,7 @@ rmedia runs.
 | `2` | Usage error (for example, an unknown option, or `-l` together with `-s`). |
 | `3` | Invalid input. Nothing was cut. |
 | `4` | The video engine is missing, too old, or lacks an encoder that accurate mode needs. |
+| `5` | `--chapters` was given and no input has chapters. Nothing was cut. (0.6.0) |
 | `130` | The run was cancelled with `Ctrl-C`. |
 
 A skipped clip (for example, because its output already exists) does not make the exit code

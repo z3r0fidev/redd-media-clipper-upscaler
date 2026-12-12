@@ -89,12 +89,18 @@ pub(crate) fn issues_full(issues: &mut Vec<crate::plan::Issue>, path: &std::path
 /// A clip name from a list: empty is none; one of only dots (`.`, `..`) would make a `{name}`
 /// template invalid, so it becomes `clip`, as in EDLs (security review 006 US4 L4).
 pub(crate) fn entry_name(name: &str) -> Option<String> {
+    // Control, bidi and invisible characters removed, as for EDL names (security review 006
+    // T064 L4): YouTube and LosslessCut names reach the queue, its labels and CSV exports.
+    // Line breaks and tabs (a quoted multi-line CSV cell) become spaces first.
+    let spaced: String =
+        name.chars().map(|c| if matches!(c, '\n' | '\r' | '\t') { ' ' } else { c }).collect();
+    let name = display_safe(&spaced);
     if name.trim().is_empty() {
         None
     } else if name.trim().trim_matches('.').is_empty() {
         Some("clip".into())
     } else {
-        Some(name.to_owned())
+        Some(name.into_owned())
     }
 }
 
@@ -345,6 +351,15 @@ pub fn is_invisible(c: char) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Security review 006 T064 L4: list names lose control, bidi and invisible characters.
+    #[test]
+    fn entry_names_are_display_safe() {
+        assert_eq!(entry_name("a\u{202E}gpj.exe").as_deref(), Some("agpj.exe"));
+        assert_eq!(entry_name("two\nlines\u{1b}[2J").as_deref(), Some("two lines"));
+        assert_eq!(entry_name("\u{200B}..\u{200B}").as_deref(), Some("clip"));
+        assert_eq!(entry_name("\u{1b}").as_deref(), None);
+    }
 
     #[test]
     fn display_safe_removes_escapes_and_controls() {

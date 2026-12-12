@@ -143,6 +143,9 @@ Real dry run (one fast clip, `argv` shown in full):
 | `cwd` | string | Upscale jobs and smart clip jobs: the job's scratch folder. Upscale jobs omit `mode` and `predicted` |
 | `smart` | object | Clip jobs that asked for smart mode (0.4.0); see [Smart cut](#smart-cut) |
 | `pipeline` | string[][] | Smart clip jobs (0.4.0): the five argvs, head, copy, tail, audio and join (no audio step without audio). AI-tier upscale jobs: the three argvs of the pipeline, in order: ffmpeg #1 (decode and frame, raw RGB to stdout), `rmedia-sr` (the AI worker), ffmpeg #2 (raw frames on stdin, compose and encode). `argv` is the third |
+| `origin` | object | Where the clip came from (0.6.0, every job); see [Cut lists](#cut-lists) |
+| `written`, `frames` | `{start, end}` | Cut-list and timecode jobs (0.6.0), when a start or end was written as timecode or a frame number |
+| `transition` | `{kind, frames}` or `null` | EDL jobs (0.6.0); see [Cut lists](#cut-lists) |
 
 ### Upscale jobs
 
@@ -315,6 +318,90 @@ and `problems` (`[{file, message}]`, the files that could not be used):
    "message":"EOF while parsing an object at line 2 column 0"}]}
 ```
 
+### Cut Lists
+
+Added in 0.6.0 (feature 006). The keys are only added: `"schema": 1` stays, and a plan of 0.5.0
+inputs differs only by `origin`.
+
+Every job has an `origin`, a `kind` tag plus its fields:
+
+| `kind` | Fields |
+|---|---|
+| `cli` | none |
+| `gui` | none |
+| `line` | `file`, `line` |
+| `json_path` | `file`, `path` |
+| `chapter` | `number` (1-based), `title` (or absent) |
+| `edl_event` | `file`, `line`, `event`, `reel`, `clip_name` (or absent) |
+| `list_line` | `file`, `line`, `list_kind` |
+
+`list_kind` is one of `clips`, `youtube`, `losslesscut`, `losslesscut-frames`. When a start or end
+was written as timecode or a frame number, the job also has:
+
+| Key | Shape | Notes |
+|---|---|---|
+| `written` | `{start, end}` | The text as written, or `null` for a side written as a clock time |
+| `frames` | `{start, end}` | 0-based frame numbers, or `null` |
+| `transition` | `{kind, frames}` | EDL dissolves (`D`) and wipes (`W`) only: `kind` is `dissolve` or `wipe`. The clip is the incoming side, cut without the effect |
+
+`requested` always holds the exact times. Titles and names have control characters removed.
+
+Real dry run of the EDL in [File Formats › CMX3600 EDL](file-formats.md#cmx3600-edl) (paths
+shortened, the first job only, `argv` left out):
+
+```json
+{"schema":1,"type":"plan","run_id":"baca8da248e355fa",
+ "jobs":[{"id":1,"source":"/work/plain.mp4","output":"/work/clips/plain_001_plain.mp4",
+   "status":"planned","mode":"accurate","requested":{"start":4.2,"end":4.56},
+   "origin":{"kind":"edl_event","file":"/work/cuts.edl","line":3,"event":1,"reel":"AX",
+             "clip_name":"plain.mp4"},
+   "written":{"start":"00:00:04:05","end":"00:00:04:14"},
+   "frames":{"start":105,"end":114},
+   "warnings":[]}],
+ "cut_lists":[{"source":"/work/plain.mp4","kind":"edl","file":"/work/cuts.edl","title":"test",
+   "fcm":"non_drop","frame_rate":"25/1","vfr":false,"clips":2,
+   "skipped":[{"code":"EDL_TRANSITION_OUTGOING",
+               "message":"the outgoing side of a dissolve or wipe has no length",
+               "origin":{"kind":"edl_event","file":"/work/cuts.edl","line":5,"event":2,
+                         "reel":"AX","clip_name":"plain.mp4"}},
+              {"code":"EDL_AUDIO_ONLY","message":"audio only",
+               "origin":{"kind":"edl_event","file":"/work/cuts.edl","line":9,"event":3,"reel":"AX"}}]}],
+ "issues":[],
+ "summary":{"planned":2,"skipped":0,"errors":0}}
+```
+
+`cut_lists` has one entry per cut-list source in the plan (a video's chapters, or a list file),
+in source order. It is absent when the plan has none, so `-s/-e` and plain clip lists without
+timecode keep the 0.5.0 shape.
+
+| Field | Notes |
+|---|---|
+| `source` | The video |
+| `kind` | `chapters`, `clips`, `youtube`, `edl`, `losslesscut` or `losslesscut-frames` |
+| `file` | The list file (absent for `chapters`) |
+| `title`, `fcm`, `start_timecode` | EDL only, when present. `fcm` is `non_drop` or `drop` |
+| `frame_rate`, `vfr` | The rate timecode and frame numbers count at (`"30000/1001"`), and whether the video has a variable frame rate |
+| `clips` | Jobs planned from this source, including ones `on_exists: skip` will skip |
+| `skipped` | Entries that give no job by design, each `{code, message, origin}` |
+| `notes` | Facts worth knowing, for example `2 tag columns ignored` |
+
+Skip codes:
+
+| Code | When |
+|---|---|
+| `EMPTY_CHAPTER` | A chapter or entry with no length |
+| `NOT_SELECTED` | A chapter left out by `--chapters-select` or `--chapters-title` (JSON and `-v` only) |
+| `EDL_AUDIO_ONLY` | An EDL event on audio tracks only |
+| `EDL_OTHER_SOURCE` | An EDL event for another clip or reel than this video's |
+| `EDL_TRANSITION_OUTGOING` | The zero-length outgoing line of a dissolve or wipe |
+| `EDL_ZERO_LENGTH` | Any other EDL event whose source in equals its source out |
+| `EDL_KEY` | A key event (`K`, `KB`, `KO`) |
+| `EDL_SPEED_CHANGE` | An event with an `M2` speed change |
+| `EDL_GENERATOR` | Black or bars (`BL`, `BLACK`, `BARS`) |
+
+An entry that fails while planning (for example, one past the end of the video) is not a skip:
+it is an `issues[]` error. Parse errors are `INVALID_INPUT` issues with the file and line.
+
 ### `issues[]` and Errors
 
 When any issue has severity `error`, nothing runs (exit 3, or 4 when every error is
@@ -336,6 +423,7 @@ When any issue has severity `error`, nothing runs (exit 3, or 4 when every error
 | `code` | Error code (see [Error codes](#error-codes)) |
 | `file` + `line` | Clip lists, CSV manifests, JSON syntax errors |
 | `file` + `json_path` | JSON manifest semantic errors, for example `videos[0].clips[1]` |
+| `origin` | Cut-list issues (0.6.0): the origin flattened: `file`, `line`, `event`, `reel`, `clip_name` for an EDL event, `chapter` and `title` for a chapter, `list_kind` for a list line |
 | `detail` | Structured facts, when the code has them: `SMART_UNAVAILABLE` has `{reason}` (0.4.0) |
 | (no location) | Requests from the command line, for example `end (00:00:10.000) is not after start (00:00:20.000)` or `source not found: /work/v/nope.mp4` (`SOURCE_MISSING`) |
 
@@ -512,6 +600,11 @@ before and after in seconds) and `FIT_FAILED` (a failed job, exit 1: still
 over the cap after the last retry; `detail.cap` and `detail.attempts`, each
 `{video_kbps, bytes}`). For a fit, `BUDGET_UNREACHABLE` carries `detail.min_cap`, the smallest
 cap that fits the range.
+
+New in 0.6.0 (feature 006, cut lists): `NO_CHAPTERS` (a video given `--chapters` has none, or
+none left after the selection: a warning, and the error with exit 5 when nothing at all was
+planned). Every cut-list and timecode error is `INVALID_INPUT` (exit 3) with the file and line,
+or the event.
 
 ## `rmedia gif --list-targets --json`
 

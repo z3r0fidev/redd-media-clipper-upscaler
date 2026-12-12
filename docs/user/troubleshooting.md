@@ -17,6 +17,7 @@ clip in the run panel.
 * [Desktop app: playback](#desktop-app-playback)
 * [Clip timing](#clip-timing)
 * [Smart cut](#smart-cut)
+* [Cut lists and timecode](#cut-lists-and-timecode)
 * [Output files](#output-files)
 * [Warnings that do not stop the clip](#warnings-that-do-not-stop-the-clip)
 * [Input errors (nothing was cut)](#input-errors-nothing-was-cut)
@@ -200,10 +201,10 @@ The planned output is somewhere else. This usually happens when a manifest opene
 
 If the folder comes from a manifest, you can also add that folder with **Add folder**.
 
-### "open the clip list with Import list…" / "open the manifest with Open manifest…"
+### "open the clip list with Import cut list…" / "open the manifest with Open manifest…"
 
 ```text
-open the clip list with Import list…
+open the clip list with Import cut list…
 ```
 
 ```text
@@ -221,12 +222,12 @@ must end in `.json` or `.csv`.
 
 #### Resolution
 
-Use **Import list…** (in the **Queue** header) for clip lists, and **Open manifest…** (in the
-**Sources** header) for manifests.
+Use **Import cut list…** (in the **Queue** header) for clip lists and other cut lists, and
+**Open manifest…** (in the **Sources** header) for manifests.
 
 ### "Select a source first"
 
-You selected **Import list…** but no video is selected and the queue is empty. Add a video, select
+You selected **Import cut list…** but no video is selected and the queue is empty. Add a video, select
 it in **Sources**, and import the list again.
 
 ### "plan not found; plan the queue again"
@@ -478,6 +479,109 @@ is not an error.
 
 ---
 
+## Cut Lists and Timecode
+
+These problems come from chapters, cut lists (YouTube chapter text, EDLs, LosslessCut CSVs), SMPTE
+timecode and frame numbers, added in 0.6.0. Nothing is cut until every problem is fixed (exit 3,
+or 5 for missing chapters). See [Cut by chapters or a cut list](cli-guide.md#cut-by-chapters-or-a-cut-list).
+
+### "has no chapters"
+
+```text
+error: command line: /home/me/plain.mp4 has no chapters; skipped
+```
+
+#### Cause
+
+`--chapters` (or **Cut by chapters…**) was used on a video without embedded chapters. With
+several inputs, the ones without chapters are skipped with a warning and the rest are cut. When no
+input has chapters, nothing is cut and `rmedia` exits with code `5`.
+
+#### Resolution
+
+1. Check for chapters in your video player's chapter menu, or list them with
+   `rmedia clip <file> --chapters --dry-run`.
+2. If the chapters exist only as text (for example in a YouTube description), save them to a file
+   and run `rmedia clip <file> --list chapters.txt --list-kind youtube`.
+
+### Timecode and frame number errors
+
+```text
+error: command line: 00:00:10:25: frame 25 doesn't exist at 25 frames per second (00 to 24)
+error: command line: drop-frame timecode (with ';') exists only at 29.97 and 59.94 fps; this video counts 25 frames per second, so write ':' before the frames
+error: command line: 00:01:30:00 is before the video's start timecode 01:00:00:00 (use --start-timecode none to count from 00:00:00:00)
+```
+
+#### Cause
+
+Timecode and frame numbers are counted against the video:
+
+- The frames field must be below the frame rate: `00` to `24` at 25 fps, `00` to `29` at 29.97.
+- A `;` before the frames means drop-frame timecode, which exists only at 29.97 and 59.94 fps.
+  Drop-frame timecode also skips some labels, so `00:01:00;00` doesn't exist at 29.97.
+- Timecode counts from the video's start timecode. Cameras and editors often start at
+  `01:00:00:00`, so `00:01:30:00` comes before the video.
+
+#### Resolution
+
+- Use a frame number that exists, or a clock time (`00:00:10.500`).
+- At 25, 24 or 30 fps, write `:` before the frames.
+- Write timecode in the same kind as the video's start timecode: with `;` when it is drop-frame
+  (`01:00:00;00`), with `:` when it isn't. rmedia refuses a mix, because the two count labels
+  differently and the clip would land seconds away:
+  `01:00:01:00 is non-drop-frame timecode but the video's start timecode 01:00:00;00 is drop-frame: write it with ';' before the frames, or set the start with --start-timecode`.
+- To count from zero instead of the video's start timecode, add `--start-timecode none`. To count
+  from another start, give it: `--start-timecode 01:00:00:00`.
+- In a shell, quote drop-frame timecode: `-s '00:09:59;28'`. Without the quotes the shell treats
+  `;` as the end of the command.
+
+### EDL errors
+
+```text
+error: command line: /home/me/cuts.edl is drop-frame (FCM: DROP FRAME), but /home/me/plain.mp4 is 25.000 fps: drop-frame exists only at 29.97 and 59.94 fps
+error: command line: every event of /home/me/cuts.edl falls outside /home/me/plain.mp4 (start timecode 00:00:00:00); if the editor gave the video another start timecode, set it with --start-timecode
+error: command line: no event of /home/me/cuts.edl is for plain.mp4; its sources are "clipA.mov", "clipB.mov" (pick one with --edl-source)
+error: command line: /home/me/cuts.edl is FCM: NON-DROP FRAME, but the video's start timecode 01:00:00;00 is drop-frame: export the EDL in drop-frame, or set the start with --start-timecode
+```
+
+#### Cause
+
+- The EDL was exported in drop-frame for a video that has no drop-frame rate, usually because
+  the editor's timeline rate differs from the video's.
+- An EDL's source times are the video's own timecode. Editors give a file without timecode the
+  start `01:00:00:00`, so its events read as an hour past the end of a video without a timecode
+  tag.
+- The EDL cuts several sources, and none of them is named like the video.
+- The EDL's `FCM` (drop-frame or not) differs from the video's start timecode, so its labels
+  can't be counted from that start.
+
+#### Resolution
+
+- Export the EDL again with the timeline at the video's frame rate, or in non-drop-frame.
+- Add `--start-timecode 01:00:00:00` (or the start the editor showed for the clip). In a
+  manifest, set `"start_timecode": "01:00:00:00"` on the video.
+- Export the EDL in the video's kind of timecode, or give the start in the EDL's kind with
+  `--start-timecode`.
+- Add `--edl-source <name>` with one of the listed names. In the app, choose it in the
+  **EDL source** list.
+
+### A YouTube chapter list fails with "invalid time"
+
+```text
+error: /home/me/chapters.txt:1: invalid time "Intro": expected seconds, [HH:]MM:SS[.mmm] or 1h2m3s
+```
+
+#### Cause
+
+`rmedia` never guesses YouTube chapter text, so the file was read as a clip list.
+
+#### Resolution
+
+Add `--list-kind youtube`. In the app, choose **YouTube chapters** under **Kind**. LosslessCut CSVs
+of frame numbers need `--list-kind losslesscut-frames` (**LosslessCut CSV (frames)**) the same way.
+
+---
+
 ## Output Files
 
 ### "skipped: output already exists"
@@ -641,7 +745,7 @@ they appear in the **Fix these before running:** box.
 
 | Message | Cause | Resolution |
 |---|---|---|
-| `invalid time "<text>": expected seconds, [HH:]MM:SS[.mmm] or 1h2m3s` | A time is not in a format rmedia understands. | Use a format such as `90`, `1:30`, `00:01:30.500` or `1m30s`. See [Write times](cli-guide.md#write-times). |
+| `invalid time "<text>": expected seconds, [HH:]MM:SS[.mmm] or 1h2m3s` | A time is not in a format rmedia understands. | Use a format such as `90`, `1:30`, `00:01:30.500`, `1m30s`, `00:01:30:12` or `2262f`. See [Write times](cli-guide.md#write-times). |
 | `invalid time "<text>": negative times are not allowed` | A time starts with `-`. | Use `0` or a positive time. |
 | `missing end after "<start>" (use END, +DURATION or end)` | A clip-list line has a start but no end. | Add an end time, `+DURATION`, or `end`. |
 | `the clip list contains no clips` | The clip list is empty or has only comments. | Add at least one clip line. |

@@ -36,6 +36,15 @@ post or comment, or a silent looping "Reddit MP4" that is usually five or more t
 - Portrait and square GIFs with 002's face-following reframe, `clip --gif`, `batch --gif`, and a
   desktop **GIF for Reddit** view. See [`docs/releases/0.3.0.md`](docs/releases/0.3.0.md).
 
+**Cut lists** (0.6.0, in development): cut points from where you already have them.
+
+- One clip per embedded chapter (`clip --chapters`, `--chapters-select 2,4-6`).
+- YouTube chapter text, CMX3600 EDLs from video editors and LosslessCut CSVs through `--list`.
+- SMPTE timecode (`01:00:10:12`, drop-frame `'00:09:59;28'`) and frame numbers (`1234f`)
+  anywhere a time goes, frame-exact in accurate and smart mode.
+- The dry run shows where each clip came from; the desktop app has **Cut by chapters…** and
+  **Import cut list…**. See [`docs/releases/0.6.0-dev.md`](docs/releases/0.6.0-dev.md).
+
 Progress: [`docs/roadmap.md`](docs/roadmap.md), `specs/` and `research/`.
 
 ## Install
@@ -111,7 +120,7 @@ Useful options: `--mode fast|accurate`, `-o DIR`, `--name TEMPLATE`
 Ctrl-C cancels cleanly (press twice to quit immediately); no partial files are left behind.
 
 Exit codes: `0` ok · `1` some clips failed · `2` usage · `3` invalid input (nothing ran) ·
-`4` video engine missing · `130` cancelled. Full reference: `specs/001-video-clipping/contracts/cli.md`.
+`4` video engine missing · `5` no chapters (`--chapters`, 0.6.0) · `130` cancelled. Full reference: `specs/001-video-clipping/contracts/cli.md`.
 
 ### Clip lists
 

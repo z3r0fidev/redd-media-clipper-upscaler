@@ -257,6 +257,33 @@ Requirements R8 #1–#12 came from the security-auditor review (2026-10-06). Imp
   the core (which re-validates every option), cancels the previous call, runs no encode and
   keeps nothing. `list_fit_targets` returns the same validated listing as the CLI.
 
+### Cut Lists and Timecode (feature 006)
+
+Cut lists (YouTube chapter text, CMX3600 EDLs, LosslessCut CSVs), embedded chapter titles and
+timecode tags are untrusted input (T1, T7).
+
+- **Bounded parsing.** Every list is read through `input::read_capped` (16 MiB) and must be
+  UTF-8. A file may hold at most 50,000 entries (`cutlist::MAX_ENTRIES`; EDLs also cap event
+  numbers and transition lengths) and reports at most 100 problems before reading stops
+  (`MAX_ISSUES`), so a hostile file can't make millions of jobs or issues. LosslessCut rows are
+  capped at 1,000 columns. Time arithmetic is checked or saturating.
+- **Names and titles.** Chapter titles, EDL clip names and list names have control and invisible
+  characters removed before they reach the terminal, JSON or the desktop page, and go through the
+  usual file-name sanitiser; names of only dots become `clip` or `Chapter NN`, so `{name}` can't
+  make `..` (T3).
+- **Timecode tags** are validated by rmedia itself, not by ffmpeg, and only when a timecode is
+  used; ffmpeg never interprets timecode, because rmedia cuts by time.
+- **Desktop.** A cut list is parsed only if the user picked it (`pick_files` with `cutlist` or
+  `cliplist`), and it is read through the canonical path that was checked. A manifest's `cut_list.path` is judged on its canonical path: it must have been
+  picked as a list, or be a `.txt`, `.edl` or `.csv` file inside a picked folder, and the checked
+  canonical path is the one read, so a link named `cuts.txt` that points to a key file is refused
+  and a swap after the check reads nothing new. Parse errors quote lines of the file, which is why
+  nothing else is read. A manifest video with `chapters` or `cut_list` is probed only if it has a
+  video extension and is allowed. Windows network paths (`\\server\share`, `\\?\UNC\…`) in a manifest are
+  refused by their text before any file system call, so opening a manifest can't make the app
+  contact a server (and offer it the user's NTLM hash). `resolve_time` and `chapters` require an allowed path and cache
+  the probe per source.
+
 ### AI Worker (T9)
 
 - **Separate process.** ncnn and the Vulkan driver run in `rmedia-sr`, never in rmedia or the

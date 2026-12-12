@@ -420,11 +420,13 @@ fn cut_cells(
                 row_issues.push(not_edl.into());
                 return None;
             }
-            let list = resolve(base, Path::new(l));
-            if let Err(m) = policy(&list) {
-                row_issues.push(format!("cut_list: {m}"));
-                return None;
-            }
+            let list = match policy(&resolve(base, Path::new(l))) {
+                Ok(list) => list,
+                Err(m) => {
+                    row_issues.push(format!("cut_list: {m}"));
+                    return None;
+                }
+            };
             match crate::cutlist::load(&list, kind, edl_source) {
                 Ok(cuts) => {
                     if edl_source.is_some()
@@ -745,8 +747,9 @@ fn issue(file: &Path, line: usize, message: String) -> Issue {
     }
 }
 
-/// The characters that make a spreadsheet run a cell as a formula (CSV injection).
-const FORMULA: [char; 4] = ['=', '+', '-', '@'];
+/// The characters that make a spreadsheet run a cell as a formula (CSV injection); a leading tab
+/// or carriage return is skipped by some spreadsheets before `=` (security review 006 T064 L3).
+const FORMULA: [char; 6] = ['=', '+', '-', '@', '\t', '\r'];
 
 /// Whether `s` starts with a `'` that [`guard`] added: one followed by a formula character or
 /// another `'`.
@@ -1219,6 +1222,18 @@ mod tests {
         assert_eq!(back, read);
         let dirs: Vec<_> = again.sources.iter().map(|s| s.clips()[0].overrides.output_dir.clone()).collect();
         assert!(dirs.iter().all(|d| d.as_ref().is_some_and(|d| d.ends_with("=out"))), "{dirs:?}");
+    }
+
+    /// Security review 006 T064 L3: a leading tab or carriage return before `=` is guarded too
+    /// (a YouTube or LosslessCut title can carry one into an export), and still round-trips.
+    #[test]
+    fn tab_and_cr_led_cells_are_guarded() {
+        for cell in ["\t=HYPERLINK(\"x\")", "\r=1", "'\t=x"] {
+            let g = guard(cell);
+            assert!(g.starts_with('\''), "{cell:?} → {g:?}");
+            assert_eq!(unguard(&g), cell);
+        }
+        assert_eq!(guard("a\t=b"), "a\t=b");
     }
 
     fn fit_of(req: &BatchRequest, v: usize, c: usize) -> Option<crate::fit::FitOptions> {

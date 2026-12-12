@@ -1165,6 +1165,20 @@ async fn manifests_with_cut_sources_expand_and_guard_their_lists() {
         assert!(!err.contains("PRIVATE"), "{err}");
         assert!(err.contains("was not opened") || err.contains("only to a video file"), "{err}");
     }
+
+    // A link named like a cut list is judged by the file it points to, and the list is read
+    // through the path that was checked (security review 006 Phase 8).
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(dir.join("id_key"), dir.join("cuts.txt")).unwrap();
+        let name = "l.json";
+        let video = json!({"input":"talk.mp4","cut_list":{"path":"picked/cuts.txt","kind":"youtube"}});
+        std::fs::write(p(name), json!({"version":1,"videos":[video]}).to_string()).unwrap();
+        st.allow_lists(&[p(name)]);
+        let err = st.load_manifest(&p(name)).await.unwrap_err();
+        assert!(!err.contains("PRIVATE"), "{err}");
+        assert!(err.contains("was not opened"), "{err}");
+    }
 }
 
 /// `resolve_time` reads timecode and frame numbers against the source; `parse_time` still

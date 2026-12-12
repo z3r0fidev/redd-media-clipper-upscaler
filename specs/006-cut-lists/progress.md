@@ -151,7 +151,7 @@ Reviewers: `security-auditor`, `senior-code-reviewer` (read-only).
 | C5-L4 | senior | Low | A doc comment was left above `source_names` | Fixed |
 | C5-L6 | senior | Low | `contracts/tauri-commands.md` drifted (`CutImport`, `ResolvedField`, `expand_for_source`) | Fixed; `manifest.md` gains `from` and the titles cell |
 | S5-L3 | security | Low | Picked lists of every kind share one allow-list set | Kept: the user picked the file either way |
-| S5-L4 | security | Low | The cut list's path is checked canonicalized, then read by its written path | Kept: needs write access to the picked folder in a tiny window; noted for Phase 8 |
+| S5-L4 | security | Low | The cut list's path is checked canonicalized, then read by its written path | Fixed in Phase 8 (T062): the policy returns the checked canonical path, and that path is read (see P8-1) |
 | C5-L5 | senior | Low | EDL source names are shown `display_safe`, then matched raw | Kept: rewrites only control and bidi characters, not seen in real reel names |
 | C5-L7 | senior | Low | A source whose every entry is skipped expands to no clips | Kept: `runnable()` leaves it out of planning; the skips are in the report |
 
@@ -160,3 +160,34 @@ Known difference (documented in the contract and `validation.md`): expanded chap
 tasks became `cutlist::expand::expand` (whole requests, so SC-006 parity uses the real planner).
 YouTube and LosslessCut entries now carry `Origin::ListLine` as the contract says, and dry-run
 text warnings print their origin.
+
+## Phase 8 findings (T062, while writing the docs)
+
+| # | From | Severity | Finding | Outcome |
+|---|---|---|---|---|
+| P8-1 | docs check | Medium | The manifest cut-list rule tested the extension of the path as written, not the file it resolves to: a link `cuts.txt` → `id_key` in a picked folder was read, and its parse error quoted the key's first line | Fixed: `CutListPolicy` returns the path to read; the desktop judges and returns the canonical path (closes S5-L4 too). Bridge test (Unix): the link is refused and nothing of the key is shown |
+| P8-2 | docs check | Low | `load_cliplist`'s refusal still named the removed **Import list…** button | Fixed: **Import cut list…** |
+| P8-3 | docs check | Question | On a drop-frame video (start `01:00:00;00`), typed non-drop timecode (`01:00:01:00`) counts 30 labels a second from the DF start's frame, so it lands on frame 138 (4.6 s), not about 1 s. The spec doesn't say how `:` and `;` mix | Settled by T064 C8-M1: refused |
+
+## Final review (T064, 2026-12-11)
+
+Senior code review of the whole feature (architecture, FR-005, `plan/cutsource.rs`) and security
+audit of the parser surface and the desktop allow-list end to end. No high findings.
+
+| # | From | Severity | Finding | Outcome |
+|---|---|---|---|---|
+| C8-M1 | senior | Medium | Drop-frame and non-drop labels were subtracted as one count, both ways: `01:00:01:00` on a `01:00:00;00` video landed 4.6 s in; a DF EDL on a 29.97 file tagged `01:00:00:00` landed ~3.6 s/h off or was "before the start" | Fixed: `TimeBase::mismatch` refuses a position in the other flavour than the start timecode, with the remedy (`;`/`:` or `--start-timecode`); `before_start` ignores mismatches; an EDL whose `FCM` differs gets one error (`edl_mismatch`, in `plan_list`). Tests: `timebase` (both directions), `cutlist_us3` (one error, and a restated start works); `two_inputs_each_cut_their_own_events` now gives the DF source its own `FCM: DROP FRAME` |
+| C8-L1 | senior | Low | Every clip drops the `timecode` tag (since `ea0e0ce`), MKV/MOV too, and the notes only mentioned MP4 | Documented: 0.6.0 notes › Behaviour Changes (roadmap item 29 for the real start timecode) |
+| C8-L2 | senior | Low | `plan_list` does eight jobs in ~140 lines | Kept: a pure refactor with no bug behind it; after 0.6.0 |
+| C8-L3 | senior | Low | `clock(c)` evaluated twice per clip, with an `unreachable!` invariant | Kept: no bug today; with C8-L2 |
+| C8-L4 | senior | Low | The implied-rate note fires from 5 events | Kept: a note only (C3-L3) |
+| S8-L1 | security | Low | `load_cut_list` and `load_cliplist` checked the picked list's canonical key but read the written path | Fixed: `Allowed::list_path` returns the checked canonical path, which is read |
+| S8-L2 | security | Low | On Windows, a manifest's `\\server\…` cut list or video made the app touch that server (NTLM hash) when opened | Fixed: `is_network_path` refuses UNC and `\\?\UNC` paths by their text, before any file system call, for cut lists and manifest videos. Unit test (Windows cases under `cfg(windows)`) |
+| S8-L3 | security | Low | The CSV formula guard missed a leading tab or CR | Fixed: both added; round-trip unit test |
+| S8-L4 | security | Low | YouTube and LosslessCut names kept bidi and control characters (EDL names didn't) | Fixed: `entry_name` turns line breaks and tabs into spaces and applies `display_safe`. Unit tests |
+| S8-L5 | security | Low | No cap on total jobs (entries × inputs): 50,000 entries × 10 inputs didn't plan in 300 s | Kept for after 0.6.0 (roadmap): the per-clip planning cost predates 006; a total cap needs its own error and limit |
+| S8-L6 | security | Low, pre-existing | A manifest video named `x.mp4` that is a link to a non-video becomes probeable | Kept: no content leak (ffprobe fails, nothing quoted); roadmap |
+
+FR-005 confirmed by the senior review: a new form is recognised only with `f`, `;` or four
+numeric fields, none of which parsed before. The security audit fuzzed 300 hostile files across
+all five kinds and extreme timecodes and frame numbers: no panics.

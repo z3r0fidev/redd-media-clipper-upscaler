@@ -51,7 +51,8 @@ FCM: NON-DROP FRAME
 - Source matching and skip codes: research R4 (`EDL_AUDIO_ONLY`, `EDL_TRANSITION_OUTGOING`,
   `EDL_ZERO_LENGTH`, `EDL_KEY`, `EDL_SPEED_CHANGE`, `EDL_GENERATOR`, `EDL_OTHER_SOURCE`).
 - Errors: a malformed event line or timecode (line number); `FCM: DROP FRAME` for a source
-  without DF; no event matching the named video (lists the source identities found; suggests
+  without DF; an `FCM` whose flavour differs from the video's start timecode (one error per EDL,
+  T064 M1); no event matching the named video (lists the source identities found; suggests
   `--edl-source`); every event outside the video (suggests `--start-timecode`).
 - Origin: `file:line event NNN`.
 

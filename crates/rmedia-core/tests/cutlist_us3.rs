@@ -110,6 +110,25 @@ async fn df_on_a_25_fps_source_is_refused() {
     assert!(errors(&p)[0].contains("drop-frame exists only at 29.97"), "{:?}", errors(&p));
 }
 
+/// An EDL whose FCM disagrees with the video's start timecode is refused once, not counted from a
+/// start in the other flavour (senior review 006 T064 M1); restating the start allows it.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_edl_in_the_other_flavour_than_the_start_timecode_is_refused() {
+    require_engine!("libx264");
+    let d = tempfile::tempdir().unwrap();
+    let src = fixture(Fixture::Tc2997Df); // start 01:00:00;00
+    let text = "FCM: NON-DROP FRAME\n001  AX V C 01:00:01:00 01:00:02:00 00:00:00:00 00:00:01:00\n\
+                002  AX V C 01:00:01:10 01:00:02:00 00:00:01:00 00:00:01:20\n";
+    let p = plan_of(&request(&[&src], text, None, opts(d.path(), Mode::Accurate))).await;
+    assert!(p.jobs.is_empty());
+    assert_eq!(errors(&p).len(), 1, "{:?}", errors(&p));
+    assert!(errors(&p)[0].contains("export the EDL in drop-frame"), "{:?}", errors(&p));
+    let tc = Some(StartTimecode::parse("01:00:00:00").unwrap());
+    let p = plan_of(&request(&[&src], text, tc, opts(d.path(), Mode::Accurate))).await;
+    assert!(errors(&p).is_empty(), "{:?}", errors(&p));
+    assert_eq!(p.jobs[0].frames.unwrap().start, Some(30));
+}
+
 /// Every event outside the video: refused once, suggesting --start-timecode (scenario 5).
 #[tokio::test(flavor = "multi_thread")]
 async fn events_outside_the_video_suggest_start_timecode() {
@@ -146,7 +165,8 @@ async fn edl_clips_take_smart_mode_and_upscaling() {
     assert!(matches!(p.jobs[0].spec, rmedia_core::plan::JobSpec::Upscale(_)));
 }
 
-/// FR-016: one EDL naming two sources, applied to both: each cuts its own events.
+/// FR-016: one EDL naming two sources, applied to both: each cuts its own events. Each source's
+/// events are in its own flavour (the drop-frame video's under `FCM: DROP FRAME`).
 #[tokio::test(flavor = "multi_thread")]
 async fn two_inputs_each_cut_their_own_events() {
     require_engine!("libx264");
@@ -156,8 +176,8 @@ async fn two_inputs_each_cut_their_own_events() {
     let (an, bn) = (a.file_name().unwrap().to_string_lossy(), b.file_name().unwrap().to_string_lossy());
     let text = format!(
         "001  A V C 01:00:01:00 01:00:02:00 00:00:00:00 00:00:01:00\n* FROM CLIP NAME: {an}\n\
-         002  B V C 01:00:03:00 01:00:04:00 00:00:01:00 00:00:02:00\n* FROM CLIP NAME: {bn}\n\
-         003  A V C 01:00:05:00 01:00:06:00 00:00:02:00 00:00:03:00\n* FROM CLIP NAME: {an}\n"
+         FCM: DROP FRAME\n002  B V C 01:00:03;00 01:00:04;00 00:00:01:00 00:00:02:00\n* FROM CLIP NAME: {bn}\n\
+         FCM: NON-DROP FRAME\n003  A V C 01:00:05:00 01:00:06:00 00:00:02:00 00:00:03:00\n* FROM CLIP NAME: {an}\n"
     );
     let p = plan_of(&request(&[&a, &b], &text, None, opts(d.path(), Mode::Accurate))).await;
     assert!(errors(&p).is_empty(), "{:?}", errors(&p));

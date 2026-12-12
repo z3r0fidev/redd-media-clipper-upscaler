@@ -74,3 +74,34 @@ path pasted from the clipboard (typed paths are mangled by its completion).
 Known limitation: once chapters become queue rows, `{index}` is the row's position, so chapter 5
 above is written as `talk_004_Outro` where the CLI writes `talk_005_Outro`. Names match whenever
 the selection is contiguous from chapter 1.
+
+## Phase 8 (T062–T063, 2026-12-11)
+
+### Quickstart end to end on Linux (T063)
+
+Fixtures made with the bundled ffmpeg as quickstart.md says (`ch.mkv`: five 2 s chapters, one
+titled `a/b:c*?`; `tc2997.mp4`: 29.97 fps, start `01:00:00;00`; `plain.mp4`: 25 fps, 60 s).
+
+| Scenario | Result |
+|---|---|
+| SC-003 `clip ch.mkv --chapters --dry-run` | 5 clips, `ch_001_Intro` … `ch_005_Outro`, `a/b:c*?` → `ch_002_a_b_c__`; JSON origins `[1,2,3,4,5]`; 0.26 s |
+| `--chapters-select 2,4` / `--chapters-title outro` | `_002_`, `_004_` / `_005_Outro` written |
+| `--chapters` on `plain.mp4` | exit 5, nothing written |
+| `--chapters --mode accurate` | each clip 50 frames (2 s at 25 fps), matching its chapter exactly |
+| SC-001 `-s 00:00:10:12 -e 00:00:20:00` vs `-s 262f -e 500f`, accurate | 238 frames each, identical frame by frame (framemd5); first frame is source frame 262 and last 499 (PSNR 49.0 / 47.0 dB against ≤ 24.4 dB for the neighbours) |
+| `tc2997.mp4 -s '01:01:00;02' -d 300f` | frame 1800 → 2100, 00:01:00.060 → 00:01:10.070 |
+| `'01:01:00;00'` at 29.97 / `'00:00:10;00'` at 25 fps | refused, exit 3, with the reason |
+| `00:01:30.50` | still read as 90.5 s (past this 60 s video: refused as before); `00:00:30.50` → 30.5 s |
+| Story 3 EDL | 2 clips, event 002 `dissolve 10`; event 002 outgoing and 003 audio-only skipped with codes; the DF copy on 25 fps refused (exit 3) |
+| Story 4 YouTube | 0–20, 20–45, 45–60; the same file without `--list-kind youtube` is refused (exit 3) |
+| Story 4 LosslessCut | auto-detected; `a, "b"` 1.5–4 s and `Last` 50 s–end |
+| Manifest with `chapters`, `cut_list` and DF timecode clips | 5 jobs; `01:00:10;00` + `30f` → 10.010–11.011 s |
+
+Automated (SC-002, SC-004, SC-005, SC-006): full workspace and desktop suites 858 passed, 0
+failed; vitest 71 passed; fmt and clippy (`-D warnings`, workspace and desktop) clean; MinGW
+`x86_64-pc-windows-gnu` workspace check clean. Windows itself runs through CI (run 48852713440
+on `c832e6b`: every job green, `test (windows-latest, bundled engine)` included).
+
+Found while writing the docs and fixed: P8-1 (a manifest's cut list judged by its canonical
+path, so a link named `cuts.txt` can't read another file) and P8-2; P8-3 goes to T064
+(`progress.md`).

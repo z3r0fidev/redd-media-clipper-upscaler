@@ -4,7 +4,7 @@ This page is the single list of what is done, what is next and what is planned. 
 (`README.md`, `CLAUDE.md`, `specs/002-mobile-upscale/progress.md`) must agree with it. Task IDs
 refer to `specs/002-mobile-upscale/tasks.md`, which is the source of truth for 002 progress.
 
-Last updated: 2026-12-04.
+Last updated: 2026-12-11.
 
 ## Status at a Glance
 
@@ -15,6 +15,7 @@ Last updated: 2026-12-04.
 | 003 GIF export for Reddit | Complete (80/80 tasks, 2026-10-26); version 0.3.0, tagged `v0.3.0` (`b96bfdd`, 2026-11-14) | `rmedia gif` (targets, size budget, Reddit MP4, gifsicle/gifski), `clip --gif`, `batch --gif`, manifest `gif` blocks, desktop "GIF for Reddit" view ([0.3.0 notes](releases/0.3.0.md)) |
 | 004 Smart cut | Done: 59 of 59 tasks (T059's reviews: no high, the three mediums fixed; `specs/004-smart-cut/`, 2026-11-16); 0.4.0, tag `v0.4.0` on `092171f`, released 2026-11-18 ([v0.4.0](https://github.com/z3r0fidev/redd-media-clipper-upscaler/releases/tag/v0.4.0)) | Hybrid frame-exact clip mode, see Pending item 22 |
 | 005 Budgeted Reddit video | Done: 47 of 47 tasks (2026-11-20; agent reviews fixed; `specs/005-budgeted-reddit-video/progress.md`); SC-008 passed 2026-11-23; 0.5.0, tag `v0.5.0` on `1171a0f`, released 2026-11-23 ([v0.5.0](https://github.com/z3r0fidev/redd-media-clipper-upscaler/releases/tag/v0.5.0)) | `--fit TARGET` on `clip`, `upscale` and `batch`, manifest `fit`, desktop **Video target**: an MP4 with audio never over the cap, see Pending item 23 |
+| 006 Cut lists | In progress: 60 of 65 tasks (US1–US5 done and reviewed, 2026-12-11; Phase 8 left: docs, quickstart, final review, release prep; `specs/006-cut-lists/progress.md`); 0.6.0 in development ([draft notes](releases/0.6.0-dev.md)) | `clip --chapters`, `--list` for YouTube chapter text, CMX3600 EDLs and LosslessCut CSVs, timecode and frame numbers everywhere, manifest `chapters`/`cut_list`, desktop **Cut by chapters…** and **Import cut list…**. The tag waits for the SC-007 owner check (real Resolve/Premiere EDLs and a LosslessCut CSV) |
 
 ## Feature 002: Mobile Upscaling and Smart Reframe
 
@@ -386,6 +387,10 @@ security and code-review lows, then 005.
     tag (copied, it labelled the clip with the source's first frame, and on MP4 it made every
     clip of camera footage fail). Writing the clip's real start timecode instead needs the
     output's actual first frame per mode (fast starts on a keyframe).
+30. **006 review lows kept for after 0.6.0** (`specs/006-cut-lists/progress.md`, T064): cap the
+    total planned clips across inputs (S8-L5: a 50,000-entry list on 10 inputs takes minutes to
+    plan); judge a manifest video's extension on its canonical path (S8-L6); split
+    `plan/cutsource.rs::plan_list` (C8-L2, C8-L3).
 
 ## Release and Project Housekeeping
 

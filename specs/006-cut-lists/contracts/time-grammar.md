@@ -35,6 +35,7 @@ desktop's time fields) the grammar below applies. Rows 1–6 are today's grammar
 | `00:01:00;00` at 29.97 | `00:01:00;00` is skipped in drop-frame timecode | resolve |
 | `00:00:10;00` at 25 fps | drop-frame timecode needs 29.97 or 59.94 fps | resolve |
 | `00:59:00:00` with start timecode `01:00:00:00` | before the video's start timecode `01:00:00:00` | resolve |
+| `01:00:01:00` with start timecode `01:00:00;00` (or `;` with a `:` start) | non-drop-frame timecode but the start timecode is drop-frame: write it with `;`, or set the start with `--start-timecode` (T064 M1) | resolve |
 | any row 7–9 on audio only | the source has no video frames | resolve |
 
 ## Resolution

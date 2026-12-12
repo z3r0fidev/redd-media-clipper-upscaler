@@ -3,10 +3,13 @@
 This page documents every command and flag of the `rmedia` command-line tool, version 0.1.0, plus
 the upscaling of feature 002 (`rmedia upscale`, `clip --upscale`, `doctor --recheck`; 0.2.0
 release candidate) and the GIF export of feature 003 (`rmedia gif`, `clip --gif`, `batch --gif`;
-0.3.0 in development).
+0.3.0 in development), the smart cut of 004, the `--fit` of 005, and the cut lists of 006
+(`--chapters`, `--list-kind`, `--edl-source`, `--start-timecode`, timecode and frame numbers;
+0.6.0 in development).
 Flags come from the clap definitions in `crates/rmedia-cli/src/main.rs`. Behaviour comes from
 `crates/rmedia-cli/src/commands/*.rs`. The `--help` text below was re-captured on 2026-10-26 from
-`target/debug/rmedia` built from `main` (`main.rs` last changed in `f4729ec`).
+`target/debug/rmedia` built from `main` (`main.rs` last changed in `f4729ec`); `clip --help` was
+re-captured on 2026-12-11 (`386f0bc`).
 
 Related: [File Formats](file-formats.md) · [JSON Output](json-output.md) ·
 [Architecture Overview](../architecture/overview.md).
@@ -99,8 +102,13 @@ Options:
   -q, --quiet                      Only print errors and the final summary
       --hidden                     Include hidden files and folders
       --follow-symlinks            Follow symbolic links (loops are detected)
-  -s, --start <TIME>               Clip start: 90, 1:30, 00:01:30.500, 1m30s …
+  -s, --start <TIME>               Clip start: 90, 1:30, 00:01:30.500, 1m30s, timecode 00:01:30:12 (drop-frame: '00:01:30;12', quoted), or a frame number 2262f …
   -l, --list <FILE>                Clip list file: one clip per line, "START END|+DURATION [NAME]" (applied to every input)
+      --list-kind <KIND>           What --list holds [default: auto: an .edl file, or one starting with TITLE:, FCM: or an event line, is an EDL; LosslessCut's Start,End,Name header is losslesscut; anything else is a clip list]. YouTube chapter text and LosslessCut frame lists are never guessed [possible values: auto, clips, youtube, edl, losslesscut, losslesscut-frames]
+      --edl-source <NAME>          The EDL source to cut: a clip, file or reel name in the EDL (needs an EDL --list)
+      --chapters                   One clip per embedded chapter, named after its title ({index} is the chapter number). A video without chapters is skipped; if none has any, nothing is cut (exit 5)
+      --chapters-select <SEL>      Only these chapters: 1-based numbers and ranges, like 2,4-6. Implies --chapters
+      --chapters-title <TITLE>     Only the chapters with this title (exact, any case; repeatable). Implies --chapters
   -e, --end <TIME>                 Clip end (a time, or "end"). Defaults to the end of the video
   -d, --duration <DURATION>        Clip length instead of an end time: 15, +15, 1:00 …
       --mode <MODE>                fast = no re-encode, starts at the keyframe before START; accurate = frame-exact re-encode; smart = frame-exact, copying whole GOPs and re-encoding only the ends (H.264 in mp4, mov, mkv or ts; other sources are cut in accurate mode) [default: fast] [possible values: fast, accurate, smart]
@@ -135,6 +143,7 @@ Options:
       --fit-max-size <SIZE>        Lower the target's size cap for this run: 50MB, 8MiB, 1GB, or bytes
       --fit-max-length <DURATION>  Lower the target's length limit (same syntax as -d)
       --fit-allow-trim             Shorten a range that is too long, or that cannot fit the cap even at the target's smallest size, instead of refusing it
+      --start-timecode <TC|none>   Count timecode from this label instead of the video's own start timecode, or from 00:00:00:00 with "none". Quote drop-frame timecode in a shell: '01:00:00;00'
   -o, --output-dir <DIR>           Output folder (default: a "clips" folder next to each source; "upscaled" for upscale)
       --name <TEMPLATE>            Output name template: {source} {index} {index:03} {name} {name-or-range} {name-or-start} {start} {end} {range} {ext}
       --container <EXT>            Output container/extension (default: same as the source)
@@ -183,7 +192,9 @@ error (exit 2, `--target needs --gif`). `--crop-path` is refused for `clip` (exi
 | Rule | Detail |
 |---|---|
 | Inputs | At least one `INPUT`, unless `--inputs-from` is given |
-| Clip source | `-s` is required unless `-l` is given. `-l` conflicts with `-s`, `-e` and `-d`. |
+| Clip source | `-s` is required unless `-l` or `--chapters` is given. `-l` and `--chapters` each conflict with `-s`, `-e` and `-d`, and with each other. `--chapters-select` and `--chapters-title` imply `--chapters` |
+| `--list-kind`, `--edl-source` | Need `-l`. `--edl-source` also needs an EDL: `--list-kind edl`, or a list that `auto` reads as one |
+| `--chapters-select` | 1-based chapter numbers and ranges, like `2,4-6`; `0` or a malformed range is exit 2 |
 | End | `-e` conflicts with `-d`. With neither, the clip runs to the end of the video. |
 | `-d` | A leading `+` is optional (`15` and `+15` are the same) |
 | `-s`, `-e`, `-d` | Accept values starting with `-` so the time parser, not clap, reports negatives |
@@ -394,6 +405,63 @@ or a trim is a `warning:` line; the clip still succeeds. A trimmed clip keeps th
 range you asked for. `--json` gives the plan's `fit` block and each outcome's `fit` block
 ([JSON Output › Fit](json-output.md#fit)).
 
+### Cut by Chapters or a Cut List
+
+Added in 0.6.0 (feature 006). Each source becomes the same clips a clip list gives, so `--mode`,
+`--upscale`, `--gif`, `--fit`, `-o`, `--name` and `--on-exists` work unchanged.
+
+```text
+rmedia clip INPUT... --chapters [--chapters-select 2,4-6] [--chapters-title TITLE ...]
+rmedia clip INPUT... --list FILE [--list-kind KIND] [--edl-source NAME]
+rmedia clip INPUT... -s TIME [-e TIME | -d TIME] [--start-timecode TC|none]
+```
+
+| Flag | Values | Default | Notes |
+|---|---|---|---|
+| `--chapters` | flag | off | One clip per embedded chapter, named after its title. `{index}` is the chapter number, so a selection keeps the numbers (`_002_`, `_004_`). An input without chapters is skipped with a `NO_CHAPTERS` warning; when no input has any, nothing is cut (exit 5) |
+| `--chapters-select SEL` | `2,4-6` | all | 1-based, in file order |
+| `--chapters-title TITLE` | an exact title, any case; repeatable | none | Together with `--chapters-select`, a chapter matching either is cut. A selection that matches none of a video's chapters is exit 3 |
+| `--list-kind KIND` | `auto`, `clips`, `youtube`, `edl`, `losslesscut`, `losslesscut-frames` | `auto` | `auto` reads an `.edl` file, or one starting with `TITLE:`, `FCM:` or an event line, as an EDL; a file starting with LosslessCut's `Start,End,Name` header as `losslesscut`; anything else as a clip list. It never guesses `youtube` or `losslesscut-frames` |
+| `--edl-source NAME` | a clip, file or reel name in the EDL | see notes | Which of the EDL's sources to cut. Each video event's source is its `FROM CLIP NAME`, else its `FROM FILE`/`SOURCE FILE` name, else its reel. Without the flag: when the EDL names one source, every event applies to the input (with several inputs, only to the input whose file name matches); when it names several, only the events matching the input's file name are cut, and the rest are skipped with `EDL_OTHER_SOURCE` |
+| `--start-timecode TC\|none` | timecode, or `none` | the video's own start timecode | Timecode positions count from this label; `none` counts from `00:00:00:00`. Also on `upscale` and `gif` |
+
+Formats: [File Formats › Cut Lists](file-formats.md#cut-lists). With several inputs, a list
+applies to every input, as a clip list does; an EDL's events go only to the input they name, and
+a run where none matches is refused (exit 3) with an `--edl-source` hint.
+
+Real dry runs (paths shortened). Chapters:
+
+```text
+$ rmedia clip talk.mkv --chapters-select 2,4 --dry-run
+#1   would write: /work/clips/talk_002_Setup.mkv
+     from /work/talk.mkv  00:00:02.000 → 00:00:04.000  [fast]  chapter 2 "Setup"
+     fast mode starts at the keyframe at 00:00:00.000 (00:00:02.000 early)
+#2   would write: /work/clips/talk_004_Outro.mkv
+     from /work/talk.mkv  00:00:07.000 → 00:00:10.000  [fast]  chapter 4 "Outro"
+     fast mode starts at the keyframe at 00:00:00.000 (00:00:07.000 early)
+plan: 2 clips from talk.mkv (chapters)
+2 clip(s) planned, 0 would be skipped. Nothing was written (dry run).
+```
+
+An EDL, with the time as written and its frame number under each clip:
+
+```text
+$ rmedia clip plain.mp4 --list cuts.edl --mode accurate --dry-run
+#1   would write: /work/clips/plain_001_plain.mp4
+     from /work/plain.mp4  00:00:04.200 → 00:00:04.560  [accurate]  /work/cuts.edl:3 event 001
+     as written: 00:00:04:05 (frame 105) → 00:00:04:14 (frame 114)
+#2   would write: /work/clips/plain_002_plain.mp4
+     from /work/plain.mp4  00:00:08.320 → 00:00:08.720  [accurate]  /work/cuts.edl:6 event 002  dissolve 10
+     as written: 00:00:08:08 (frame 208) → 00:00:08:18 (frame 218)
+plan: 2 clips from plain.mp4 (cuts.edl, FCM NON-DROP FRAME)
+skipped: /work/cuts.edl:5 event 002: EDL_TRANSITION_OUTGOING (the outgoing side of a dissolve or wipe has no length)
+skipped: /work/cuts.edl:9 event 003: EDL_AUDIO_ONLY (audio only)
+2 clip(s) planned, 0 would be skipped. Nothing was written (dry run).
+```
+
+A `dissolve` or `wipe` clip is the incoming side, cut without the effect. Skip codes and the JSON
+form: [JSON Output › Cut Lists](json-output.md#cut-lists).
+
 ### Cancellation
 
 `clip`, `upscale`, `gif` and `batch` catch Ctrl-C from the moment they start. The first Ctrl-C
@@ -474,6 +542,10 @@ Notes:
 - Only flags actually given act as defaults, and the manifest's own values win. The layering is
   built-in < CLI flags < manifest `defaults` < per video < per clip. See
   [File Formats › Option layering](file-formats.md#option-layering).
+- A video can take its clips from its chapters or a cut list instead of `clips` (0.6.0):
+  `chapters`, `cut_list`, `list_kind`, `edl_source` and `start_timecode` in the manifest. See
+  [File Formats › Cut lists in manifests](file-formats.md#cut-lists-in-manifests). `batch` has
+  no `--chapters` or `--list` of its own.
 - `batch` has **no** stream-selection flags (`--no-audio`, `--audio`, `--no-subs`). Use the
   manifest's `audio` / `subtitles` options (JSON only).
 - With more than one source, `-o` given, and no `--name`, the default template switches to one
@@ -591,6 +663,8 @@ Scan options (`--no-recursive`, `--max-depth`, `--include`, `--exclude`, `--hidd
 and `-q` are accepted, with these differences from `clip`:
 
 - There is no `--mode`: upscaling always re-encodes.
+- `-s/-e/-d` take timecode and frame numbers (0.6.0), and `--start-timecode` is accepted;
+  `--chapters` and `-l` are not (upscale cuts one range).
 - Outputs are always `.mp4`. Another `--container` is ignored with the warning
   `upscaled outputs are always .mp4`.
 - The default output folder is `upscaled/` next to each source (`-o` replaces it). While
@@ -664,7 +738,8 @@ rmedia gif [OPTIONS] [INPUT]...
 rmedia gif --list-targets [--json]
 ```
 
-One job per input, over the range `-s/-e/-d` (default: the whole video). Inputs are files,
+One job per input, over the range `-s/-e/-d` (default: the whole video; timecode, frame
+numbers and `--start-timecode` work as for `clip`). Inputs are files,
 folders (scanned with the `scan` options) or `--inputs-from FILE|-`. Outputs go to `gifs/` next
 to each source (`-o` replaces it). Default names: `{source}_{target}.{ext}` for the whole video,
 and `{source}_{index:03}_{name-or-range}_{target}.{ext}` when `-s/-e/-d` select a part of it

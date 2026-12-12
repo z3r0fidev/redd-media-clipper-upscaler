@@ -24,22 +24,55 @@ ignored.
 | Clock `[HH:]MM:SS[.frac]` | `1:30`, `01:30.5`, `00:01:30.500`, `00:01:30,500`, `90:00`, `100:00:00` | 2 or 3 fields. The seconds field has 1–2 integer digits and an optional `.` or `,` fraction. Non-leading fields must be below 60 and at most 2 digits. The leading field may exceed 59. |
 | Units | `1h`, `2m`, `90s`, `1m30s`, `1h2m3.5s`, `1.5m`, `500ms`, `1s500ms` | Units `h`, `m`, `s`, `ms` in descending order, each at most once. Values may have decimals. No spaces between number and unit. |
 | End of media | `end` (case-insensitive) | Ends only |
-| Duration | `+15`, `+1:00`, `+30s` | Ends only: `+` followed by any position form |
+| Duration | `+15`, `+1:00`, `+30s`, `+150f`, `+00:00:06:00` | Ends only: `+` followed by any position form |
+| Timecode (0.6.0) | `01:00:10:12` | `HH:MM:SS:FF`, non-drop-frame: exactly 4 fields, hours at most 23, minutes and seconds at most 59, frames below the frame rate |
+| Drop-frame timecode (0.6.0) | `00:09:59;28` | A `;` before the frames, and only there. Only at 29.97 and 59.94 fps. Labels that drop-frame skips (`00:01:00;00`, `;01` at 29.97) are refused |
+| Frame number (0.6.0) | `1234f`, `+150f` | A whole, 0-based frame number followed by `f`; with `+`, a length in frames |
+
+Timecode and frame numbers need the video, so they are resolved while planning, not parsed
+alone:
+
+- **Timecode** becomes a frame number, minus the video's start timecode (its `timecode` tag;
+  `--start-timecode` or the manifest's `start_timecode` overrides it, and `none` counts from
+  `00:00:00:00`). The frame's time is rounded down to the microsecond.
+- **Frame numbers** count at the video's frame rate. On a variable-frame-rate video, `1234f` is
+  the 1235th frame shown.
+- **The frame rate** is ffprobe's `r_frame_rate`, or its `avg_frame_rate` when the two disagree,
+  each snapped to the nearest NTSC rate (23.976, 29.97, 47.952, 59.94, 119.88) within 0.05%.
+- **Drop-frame and non-drop-frame don't mix.** A position must be in the same kind as the video's
+  start timecode (`;` for a drop-frame start, `:` otherwise); a mix is refused, and so is an EDL
+  whose `FCM` differs from the start timecode. Give another start with `--start-timecode`.
+- **A length** in timecode (`+00:00:06:00`) or frames (`+150f`) is a length: the start timecode
+  is not subtracted. A length takes `:` only, because drop-frame labels are positions.
+- **Audio-only sources** have no frames: timecode and frame numbers are refused for them.
+
+Real errors (exit 3):
+
+```text
+error: command line: 00:00:10:25: frame 25 doesn't exist at 25 frames per second (00 to 24)
+error: command line: drop-frame timecode (with ';') exists only at 29.97 and 59.94 fps; this video counts 25 frames per second, so write ':' before the frames
+```
+
+A `.` or `,` before the last field is always a fraction, so `00:01:30.50` is still 90.5 s.
+Shells read `;` as a command separator: quote drop-frame timecode (`-s '00:09:59;28'`).
 
 **Rejected** (from the unit tests): empty input, negative values (`-1`, `-0:30`), `1:7x`, `1:60`,
-`01:60:00`, four fields, `:30`, `1:`, `1.2.3`, exponents (`1e3`), `90,5` (a comma decimal is only
+`01:60:00`, five fields, `;` anywhere but before the frames (`00;00:10:12`), `12.5f`, `f12`, `:30`, `1:`, `1.2.3`, exponents (`1e3`), `90,5` (a comma decimal is only
 valid in clock form), more than 6 fractional digits, hex, units out of order (`1m1h`) or repeated
 (`1s1s`), `5 s`, `inf`, `NaN`, and non-ASCII digits.
 
 Error text: `invalid time "<input>": <reason>`, for example
 `invalid time "1:7x": expected seconds, [HH:]MM:SS[.mmm] or 1h2m3s`.
 
-In JSON, times may also be numbers of seconds (≥ 0, finite).
+In JSON, times may also be numbers of seconds (≥ 0, finite). Timecode and frame numbers must be
+strings.
 
 ## Clip Lists
 
 A clip list holds one clip per line for one video. The same list is applied to every input of
-`rmedia clip -l FILE` and of the desktop app's **Import list…** (`input/cliplist.rs`).
+`rmedia clip -l FILE` and of the desktop app's **Import list…** (`input/cliplist.rs`). Since
+0.6.0 its times may be timecode or frame numbers, and `-l` also reads the
+[cut-list formats](#cut-lists).
 
 ```text
 START  END        [NAME...]
@@ -75,6 +108,103 @@ error: /work/bad.txt:4: invalid time "1:7x": expected seconds, [HH:]MM:SS[.mmm] 
 File-level problems (unreadable file, empty list) have no line number. Times beyond the video,
 and end not after start, are reported at plan time with the same origin, for example
 `<file>:<line>: end (…) is not after start (…)`.
+
+## Cut Lists
+
+Added in 0.6.0 (feature 006). `rmedia clip --list FILE` and the desktop's **Import cut list…**
+read four formats; `--list-kind` names one, and `auto` (the default) tells them apart:
+
+| `--list-kind` | Format | Chosen by `auto` when |
+|---|---|---|
+| `clips` | [Clip list](#clip-lists) | Nothing else matches |
+| `youtube` | YouTube chapter text | Never: name it |
+| `edl` | CMX3600 EDL | The file ends in `.edl`, or starts with `TITLE:`, `FCM:` or an event line |
+| `losslesscut` | LosslessCut CSV, times | The first row is LosslessCut's `Start`, `Start,End` or `Start,End,Name` header |
+| `losslesscut-frames` | LosslessCut CSV, frame numbers | Never: name it |
+
+Every format: UTF-8 (a BOM is accepted; other encodings are refused), LF or CRLF, at most 16 MiB.
+The whole file is checked before anything runs, and every problem is reported at once as
+`<file>:<line>: <reason>` (exit 3).
+
+### YouTube Chapter Text
+
+The chapter list from a YouTube description:
+
+```text
+0:00 Intro
+1:30 - Setup
+[12:05] Result
+1:02:03 | Q&A
+```
+
+- Each line is a time (`[H:]M:SS`, with an optional fraction), optionally in `( )` or `[ ]`, then
+  a separator (spaces, with any of `-`, `–`, `—`, `:`, `|`), then the title. Blank lines are
+  skipped.
+- Each chapter ends where the next starts; the last ends at the end of the video. The title is
+  the clip's name.
+- Errors: a line that doesn't start with a time (`Intro 0:00`), times that don't increase, a
+  start at or after the end of the video.
+- Warnings (the clips are still cut): the first chapter doesn't start at `0:00`; fewer than 3
+  chapters; a chapter under 10 s. YouTube itself needs all three.
+
+### CMX3600 EDL
+
+An edit decision list exported from an editor (DaVinci Resolve, Premiere and others):
+
+```text
+TITLE:   test
+FCM: NON-DROP FRAME
+001  AX V     C        00:00:04:05 00:00:04:14 01:00:00:00 01:00:00:09
+* FROM CLIP NAME:  plain.mp4
+002  AX V     C        00:00:04:14 00:00:04:14 01:00:00:09 01:00:00:09
+002  AX V     D    010 00:00:08:08 00:00:08:18 01:00:00:09 01:00:00:19
+* FROM CLIP NAME:  plain.mp4
+* TO CLIP NAME:  plain.mp4
+003  AX AA    C        00:00:10:00 00:00:12:00 01:00:00:19 01:00:02:19
+```
+
+- An event line is `NNN REEL CHANNEL TRANSITION [DUR] SRC_IN SRC_OUT REC_IN REC_OUT`. `FCM:`
+  sets drop-frame or non-drop-frame for the events after it; inside an EDL the separator before
+  the frames (`:`, `;` or `.`) is ignored and `FCM` decides.
+- Each kept video event is one clip, from its source in (included) to its source out (excluded),
+  read as timecode against the video: the video's start timecode is subtracted. Record times are
+  ignored; no timeline is rebuilt.
+- A dissolve (`D`) or wipe (`W`) is two lines with one event number. The incoming line is cut over
+  its whole source range and marked `dissolve N` or `wipe N`, without the effect.
+- The name is `* FROM CLIP NAME:` (for a transition's incoming line, `* TO CLIP NAME:`), else
+  `event NNN`.
+- Which events belong to the video: see `--edl-source` in the
+  [CLI reference](cli-reference.md#cut-by-chapters-or-a-cut-list).
+- Events that give no clip are skipped with a code (`EDL_AUDIO_ONLY`, `EDL_TRANSITION_OUTGOING`,
+  `EDL_ZERO_LENGTH`, `EDL_KEY`, `EDL_SPEED_CHANGE`, `EDL_GENERATOR`, `EDL_OTHER_SOURCE`; see
+  [JSON Output › Cut Lists](json-output.md#cut-lists)).
+- Errors: a malformed event line or timecode; `FCM: DROP FRAME` for a video without drop-frame;
+  no event for the video (the message lists the sources found and suggests `--edl-source`); an
+  `FCM` that differs from the kind of the video's start timecode;
+  every event outside the video (the message suggests `--start-timecode`).
+
+Editors give files without timecode the start `01:00:00:00`. If the video has no timecode tag,
+run with `--start-timecode 01:00:00:00` (or set `start_timecode` in a manifest).
+
+### LosslessCut CSV
+
+A CSV of segments exported from LosslessCut:
+
+```text
+Start,End,Name
+00:01:54.612,00:03:09.053,"Goal, replay"
+200.5,,Last
+```
+
+- RFC 4180 (`,` separators, `"…"` quoting, `""` for a quote). The header row is skipped when the
+  first row is `Start`, `Start,End` or `Start,End,Name` (plus tag columns).
+- Columns: start, end (empty or `undefined` is the end of the video), name, then tags, which are
+  ignored and noted once in the dry run.
+- `losslesscut` reads times in rmedia's [time grammar](#time-grammar), which covers both of
+  LosslessCut's time exports (seconds and `HH:MM:SS.mmm`). `losslesscut-frames` reads whole,
+  0-based frame numbers.
+- Errors: a time that doesn't parse, an end not after its start, a header with no rows.
+- Rows keep their file order.
 
 ## Path Lists (`--inputs-from`)
 
@@ -257,6 +387,33 @@ Added in 0.5.0 (feature 005; contract `specs/005-budgeted-reddit-video/contracts
 - `batch --fit TARGET` (and the other `--fit-*` flags) fits every clip whose manifest does not set
   a fit; the manifest's own `fit` values win.
 
+### Cut Lists in Manifests
+
+Added in 0.6.0 (feature 006). A video may take its clips from one of `clips`, `chapters` or
+`cut_list` (not two), and may set `start_timecode`:
+
+```json
+{"version":1,"videos":[
+  {"input":"talk.mkv","chapters":"all"},
+  {"input":"talk2.mkv","chapters":{"numbers":"2,4-6","titles":["Q&A"]}},
+  {"input":"a.mov","cut_list":{"path":"cuts.edl","kind":"edl","edl_source":"clip_A"},
+   "options":{"mode":"smart"}},
+  {"input":"b.mp4","start_timecode":"01:00:00:00",
+   "clips":[{"start":"01:00:10:12","end":"01:00:20:00","name":"tc"},
+            {"start":"250f","duration":"+150f"}]}]}
+```
+
+| Key | Level | Values | Notes |
+|---|---|---|---|
+| `chapters` | video | `"all"`, or `{"numbers": "2,4-6", "titles": [...]}` | As `--chapters-select` and `--chapters-title` |
+| `cut_list` | video | `{"path", "kind"?, "edl_source"?}` | `path` is relative to the manifest; `kind` as `--list-kind` (default `auto`) |
+| `start_timecode` | video | timecode or `"none"` | As `--start-timecode` |
+| `from` | clip | an `origin` object | Written by the desktop for imported clips; rmedia keeps it and does not cut by it |
+
+Errors are located by JSON path (`videos[2].cut_list.kind`); errors inside the list file use its
+own `<file>:<line>`. A video with `chapters` but none in the file gets `NO_CHAPTERS`, as on the
+command line.
+
 ### Strictness and Errors
 
 - Unknown fields are rejected at every level (`deny_unknown_fields`), for example
@@ -278,8 +435,9 @@ folded into `defaults`; values already in the queue's `defaults` win (`ops::with
 `rmedia batch` on the export therefore reproduces the app's run.
 
 `manifest_json::write` (used for the queue built from clip lists and opened manifests) writes
-`version`, `defaults` and `videos`. Times exact to the millisecond
-are written as `HH:MM:SS.mmm` strings; other times as seconds. Empty per-video `options` are
+`version`, `defaults` and `videos`. Each time is written as it was entered (since 0.6.0, so
+timecode and frame numbers stay timecode and frame numbers); times without written text that are
+exact to the millisecond are written as `HH:MM:SS.mmm` strings, and other times as seconds. Empty per-video `options` are
 omitted. A parse → write → parse round trip is lossless (unit-tested).
 
 ## CSV Manifest
@@ -327,12 +485,20 @@ match13.mp4,12:00,end,,,accurate,
 | `fit_max_size` | No | A size (`50MB`, `8MiB`, bytes) |
 | `fit_max_length` | No | A duration (`5:00`, `300`) |
 | `fit_allow_trim` | No | `true`/`false`/`yes`/`no`/`1`/`0` |
+| `chapters` | No | `all`, a selection (`2,4-6`), or `{"numbers": …, "titles": […]}` to select by title. 0.6.0 |
+| `cut_list` | No | A cut-list path (relative → manifest's folder). 0.6.0 |
+| `cut_list_kind`, `edl_source` | No | As `--list-kind` and `--edl-source`. 0.6.0 |
+| `start_timecode` | No | Timecode or `none`, per video. 0.6.0 |
+| `from` | No | A clip's origin as JSON, written by desktop exports. 0.6.0 |
 
 - Without `end` and `duration`, a clip runs to the end of the video.
 - Any non-empty `upscale_*` cell turns upscaling on for the row. A row with upscaling on and empty
   `start`, `end` and `duration` is the whole video; the `start` column may then be left out of the
   header. `upscale_preset=off` cannot be combined with other `upscale_*` values.
 - Rows that share an `input` are grouped into one source, in order of first appearance.
+- A row with `chapters` or `cut_list` (0.6.0) stands for that video's clips and must leave
+  `start`, `end`, `duration` and `name` empty. `start_timecode` belongs to the video: a blank
+  cell takes the value another row of the video gives, and two different values are an error.
 - CSV cannot express container, name template, on-exists or stream selection. CLI flags supply
   those (`--container`, `--name`, `--on-exists`); stream selection is unavailable for CSV.
 - Errors are reported as `<file>:<line>: <reason>`, all rows at once. Messages include

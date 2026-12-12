@@ -5,7 +5,9 @@ app. `rmedia upscale` (feature 002, 0.2.0) makes videos
 phone-ready, and `rmedia gif` (feature 003, 0.3.0, tag `v0.3.0`) makes GIFs and silent MP4 loops
 that fit Reddit. Smart cut (`--mode smart`, feature 004, 0.4.0, tag `v0.4.0`) makes frame-exact
 clips that copy most of the video, and `--fit` (feature 005, 0.5.0, tag `v0.5.0`) makes Reddit-ready MP4s with
-sound that never exceed a size cap; see the [Roadmap](roadmap.md). Start with the page for your role.
+sound that never exceed a size cap. Cut lists (feature 006, 0.6.0 in development) cut by
+chapters, YouTube chapter text, EDLs, LosslessCut CSVs, timecode and frame numbers; see the
+[Roadmap](roadmap.md). Start with the page for your role.
 
 ## Users
 
@@ -13,7 +15,7 @@ sound that never exceed a size cap; see the [Roadmap](roadmap.md). Start with th
 |---|---|
 | [Getting started](user/getting-started.md) | Install, check the engine, cut a first clip |
 | [Desktop guide](user/desktop-guide.md) | Sources, player, marking, queue, run, export |
-| [CLI guide](user/cli-guide.md) | `clip`, clip lists, folders, `batch`, `scan`, `upscale` (unreleased), `doctor` by task |
+| [CLI guide](user/cli-guide.md) | `clip`, clip lists, chapters and cut lists, folders, `batch`, `scan`, `upscale`, `doctor` by task |
 | [Troubleshooting](user/troubleshooting.md) | Common errors and what to do |
 
 ## Administrators
@@ -28,7 +30,7 @@ sound that never exceed a size cap; see the [Roadmap](roadmap.md). Start with th
 | Page | What it covers |
 |---|---|
 | [CLI reference](api/cli-reference.md) | Every command, option, default and exit code |
-| [File formats](api/file-formats.md) | Times, clip lists, path lists, JSON/CSV manifests, name templates |
+| [File formats](api/file-formats.md) | Times and timecode, clip lists, cut lists (YouTube, EDL, LosslessCut), path lists, JSON/CSV manifests, name templates |
 | [JSON output](api/json-output.md) | `--json` documents and NDJSON run events |
 | [Desktop IPC](api/desktop-ipc.md) | Tauri commands, events, path policy, media server |
 | [Glossary](reference/glossary.md) | Terms used across the project |

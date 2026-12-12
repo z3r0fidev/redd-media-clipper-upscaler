@@ -74,9 +74,10 @@ impl AppState {
         sources: &[PathBuf],
         edl_source: Option<&str>,
     ) -> OpResult<CutImport> {
-        if !lock(&self.allowed).is_list(list) {
+        let Some(list) = lock(&self.allowed).list_path(list) else {
             return Err("open the cut list with Import cut list…".into());
-        }
+        };
+        let list = list.as_path();
         let sources = self.allowed_sources(sources)?;
         let edl_source = edl_source.map(str::trim).filter(|s| !s.is_empty());
         let mut cuts = cutlist::load(list, kind, edl_source).map_err(issues_text)?;
@@ -161,20 +162,28 @@ impl AppState {
     /// Whether a manifest may read the cut list it names: only one the user picked, or a
     /// `.txt`/`.edl`/`.csv` file inside a folder they picked (contracts/manifest.md › Security).
     /// Refused unread, so a manifest can't make the app quote the lines of other files there
-    /// (keys, `.env` files).
-    pub(super) fn may_read_cut_list(&self, p: &Path) -> Result<(), String> {
-        let a = lock(&self.allowed);
-        let list_name = matches!(
-            p.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).as_deref(),
-            Some("txt" | "edl" | "csv")
-        );
-        if a.is_list(p) || (list_name && a.is_picked(p)) {
-            Ok(())
-        } else {
-            Err(format!(
+    /// (keys, `.env` files). Judged on the canonical path, so a link named `cuts.txt` counts as
+    /// the file it points to, and that checked path is the one returned for reading.
+    pub(super) fn may_read_cut_list(&self, p: &Path) -> Result<PathBuf, String> {
+        let refused = || {
+            format!(
                 "{} was not opened in rmedia; open it with Import cut list… (or pick its folder) first",
                 p.display()
-            ))
+            )
+        };
+        if super::allowed::is_network_path(p) {
+            return Err(refused());
+        }
+        let Some((canonical, _)) = Allowed::key(p) else { return Err(refused()) };
+        let a = lock(&self.allowed);
+        let list_name = matches!(
+            canonical.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).as_deref(),
+            Some("txt" | "edl" | "csv")
+        );
+        if a.is_list(&canonical) || (list_name && a.is_picked(&canonical)) {
+            Ok(canonical)
+        } else {
+            Err(refused())
         }
     }
 }
