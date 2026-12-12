@@ -15,7 +15,7 @@ Last updated: 2026-12-11.
 | 003 GIF export for Reddit | Complete (80/80 tasks, 2026-10-26); version 0.3.0, tagged `v0.3.0` (`b96bfdd`, 2026-11-14) | `rmedia gif` (targets, size budget, Reddit MP4, gifsicle/gifski), `clip --gif`, `batch --gif`, manifest `gif` blocks, desktop "GIF for Reddit" view ([0.3.0 notes](releases/0.3.0.md)) |
 | 004 Smart cut | Done: 59 of 59 tasks (T059's reviews: no high, the three mediums fixed; `specs/004-smart-cut/`, 2026-11-16); 0.4.0, tag `v0.4.0` on `092171f`, released 2026-11-18 ([v0.4.0](https://github.com/z3r0fidev/redd-media-clipper-upscaler/releases/tag/v0.4.0)) | Hybrid frame-exact clip mode, see Pending item 22 |
 | 005 Budgeted Reddit video | Done: 47 of 47 tasks (2026-11-20; agent reviews fixed; `specs/005-budgeted-reddit-video/progress.md`); SC-008 passed 2026-11-23; 0.5.0, tag `v0.5.0` on `1171a0f`, released 2026-11-23 ([v0.5.0](https://github.com/z3r0fidev/redd-media-clipper-upscaler/releases/tag/v0.5.0)) | `--fit TARGET` on `clip`, `upscale` and `batch`, manifest `fit`, desktop **Video target**: an MP4 with audio never over the cap, see Pending item 23 |
-| 006 Cut lists | In progress: 60 of 65 tasks (US1–US5 done and reviewed, 2026-12-11; Phase 8 left: docs, quickstart, final review, release prep; `specs/006-cut-lists/progress.md`); 0.6.0 in development ([draft notes](releases/0.6.0-dev.md)) | `clip --chapters`, `--list` for YouTube chapter text, CMX3600 EDLs and LosslessCut CSVs, timecode and frame numbers everywhere, manifest `chapters`/`cut_list`, desktop **Cut by chapters…** and **Import cut list…**. The tag waits for the SC-007 owner check (real Resolve/Premiere EDLs and a LosslessCut CSV) |
+| 006 Cut lists | Built: 65 of 65 tasks (2026-12-11; reviews in `specs/006-cut-lists/progress.md`, no high open); version 0.6.0 set, not yet released ([notes](releases/0.6.0.md)) | `clip --chapters`, `--list` for YouTube chapter text, CMX3600 EDLs and LosslessCut CSVs, timecode and frame numbers everywhere, manifest `chapters`/`cut_list`, desktop **Cut by chapters…** and **Import cut list…**. The tag waits for the SC-007 owner check ([runbook](operations/cut-lists-owner-checks.md): real Resolve/Premiere EDLs and a LosslessCut CSV) and the Windows desktop smoke test |
 
 ## Feature 002: Mobile Upscaling and Smart Reframe
 
@@ -432,6 +432,10 @@ security and code-review lows, then 005.
   Dependabot notices workflow is retired (`964e878`, see the item above). Before the next
   release: a desktop smoke test on Windows for the Tauri and `process-wrap` changes. CI green on
   `964e878` (run 47253780993).
+- [ ] Release `v0.6.0` (006): version 0.6.0 is set and the [notes](releases/0.6.0.md) are
+  ready (2026-12-11). Before the tag: owner check SC-007
+  ([runbook](operations/cut-lists-owner-checks.md); any difference from research R4/R8 fixed
+  first) and the Windows desktop smoke test above.
 - [ ] Windows code signing with Azure Artifact Signing (US organisation, decided 2026-10-27):
   account and identity validation by the owner, then a signing step in `release.yml`.
 - [ ] Manual desktop QA on Windows hardware (Windows paths and Job Object handling are unverified;

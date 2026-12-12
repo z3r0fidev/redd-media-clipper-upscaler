@@ -269,7 +269,7 @@ scenarios 1–5 say.
 - [X] T019 [US1] Make T012–T014 pass. Record the SC-003 time in `validation.md`.
 
   Done 2026-12-11. SC-003: 0.62 s (validation.md).
-- [ ] T020 [US1] Story review (constitution, Development Workflow):
+- [X] T020 [US1] Story review (constitution, Development Workflow):
   - run `senior-code-reviewer`, and `security-auditor` (the new ffprobe argv; chapter titles in
     file names and on the terminal), on this story's diff;
   - run the MinGW Windows check, and CI on Linux and Windows;
@@ -690,7 +690,7 @@ The `bridge.rs` test shows that the CLI and the desktop give the same clips (SC-
   - `security-auditor`: the whole parser surface and the desktop allow-list end to end.
 
   Record the findings in `progress.md`, and fix every high and medium finding.
-- [ ] T065 Release prep for 0.6.0:
+- [X] T065 Release prep for 0.6.0:
   - set the version to 0.6.0 in root `Cargo.toml`, `apps/desktop/src-tauri/Cargo.toml`,
     `apps/desktop/package.json` (and its lock) and `tauri.conf.json`;
   - finalise `docs/releases/0.6.0.md`;

@@ -24,10 +24,14 @@ for Reddit (003). Spec-driven via Spec Kit.
 - **005 budgeted Reddit video** (released as 0.5.0 on 2026-11-23; specified 2026-11-19: `specs/005-budgeted-reddit-video/spec.md`;
   limits as of 2026-11-13 in `research/10`; planned 2026-11-19: `--fit TARGET`, two-pass x264 with
   a VBV ceiling, measured before commit (research R1); tasks 2026-11-19: T001–T047, MVP = US1 (T001–T022)).
-- **006 cut lists** (next, 0.6.0; specified 2026-12-06, clarified and planned 2026-12-10:
-  `specs/006-cut-lists/`): chapters, YouTube chapter text, CMX3600 EDL, LosslessCut CSV, SMPTE
-  timecode (`;` only for drop-frame) and `1234f` frame numbers feeding the existing clip pipeline;
-  `--list-kind`, `--chapters`, `--edl-source`, `--start-timecode`; exit 5 = `NO_CHAPTERS`. Next: `/speckit-tasks`.
+- **006 cut lists** (0.6.0, built, not yet released; specified 2026-12-06, clarified and planned
+  2026-12-10, built 2026-12-10/11: `specs/006-cut-lists/`, 65/65): chapters, YouTube chapter text,
+  CMX3600 EDL, LosslessCut CSV, SMPTE timecode (`;` only for drop-frame; DF and NDF don't mix with
+  the start timecode's kind) and `1234f` frame numbers feeding the existing clip pipeline;
+  `--list-kind`, `--chapters`, `--edl-source`, `--start-timecode`; exit 5 = `NO_CHAPTERS`.
+  Reviews in `progress.md` (no high open). Version 0.6.0 set; notes `docs/releases/0.6.0.md`. The
+  `v0.6.0` tag waits for owner check SC-007 (`docs/operations/cut-lists-owner-checks.md`: real
+  Resolve/Premiere EDLs, NDF and DF, and a LosslessCut CSV) and the Windows desktop smoke test.
 - Session handoff: `docs/handoff.md` (rewritten at every session close).
 - 005 progress: T001–T047 done (47/47) (Phases 1–2, US1, the MVP: `rmedia clip --fit` works, under the cap,
   repeatable (research R13), with retries; US2: length refusals and trims, the size ladder,
