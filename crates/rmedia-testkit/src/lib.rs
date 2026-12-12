@@ -69,6 +69,25 @@ fn spec_hash(kind: Fixture, h: &mut Sha256) {
     }
 }
 
+/// Writes a side file that ffmpeg reads while making a fixture, once per fixture folder.
+///
+/// Tests make fixtures in parallel. Rewriting the file in place empties it for a moment, and an
+/// ffmpeg reading it then (another test) fails with "invalid data". The folder is named by the
+/// spec hash, so the content is always the same: write it to a private temp file and rename it
+/// into place, so readers see the whole file or none.
+fn write_once(path: &Path, content: &str, n: u64) {
+    if path.exists() {
+        return;
+    }
+    let name = path.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
+    let tmp = path.with_file_name(format!(".{name}.{}-{n}.tmp", std::process::id()));
+    std::fs::write(&tmp, content).expect("write fixture side file");
+    if std::fs::rename(&tmp, path).is_err() {
+        let _ = std::fs::remove_file(&tmp);
+        assert!(path.exists(), "fixture side file {} could not be created", path.display());
+    }
+}
+
 pub fn fixture(kind: Fixture) -> PathBuf {
     let src = kind.derived_from().map(fixture);
     let mut h = Sha256::new();
@@ -86,11 +105,11 @@ pub fn fixture(kind: Fixture) -> PathBuf {
     if kind == Fixture::FakeMp4 {
         std::fs::write(&tmp, "this is not a video\n").expect("write fake");
     } else {
-        std::fs::write(dir.join("subs.srt"), SRT).expect("write srt");
-        std::fs::write(dir.join("chapters.txt"), CHAPTERS).expect("write chapters");
+        write_once(&dir.join("subs.srt"), SRT, n);
+        write_once(&dir.join("chapters.txt"), CHAPTERS, n);
         let meta = dir.join(format!("{}.meta", kind.file_name()));
         if let Some(text) = kind.metadata() {
-            std::fs::write(&meta, text).expect("write fixture metadata");
+            write_once(&meta, &text, n);
         }
         let dir_s = dir.to_string_lossy().into_owned();
         let src_s = src.as_deref().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
