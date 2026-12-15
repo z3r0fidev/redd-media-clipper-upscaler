@@ -105,3 +105,31 @@ on `c832e6b`: every job green, `test (windows-latest, bundled engine)` included)
 Found while writing the docs and fixed: P8-1 (a manifest's cut list judged by its canonical
 path, so a link named `cuts.txt` can't read another file) and P8-2; P8-3 goes to T064
 (`progress.md`).
+
+## SC-007 Kit and Release Dry Run (2026-12-12)
+
+A `release.yml` dispatch on `main` (`37b5ed6`, run 49003251022) built the packages for the owner
+check:
+
+- Both package jobs passed. The CLI reports `rmedia 0.6.0`, and the installers are named
+  `rmedia_0.6.0_*`.
+- The `checksums` job failed: it found 8 release files instead of 6. Tauri 2.13's bundler keeps
+  two `linuxdeploy` AppImages in `bundle/appimage/tools/`, and the upload pattern picked them
+  up. Fixed in `1701cc8`: the upload now leaves that folder out. The next release build
+  confirms the fix.
+- Because that job failed, the run has no `SHA256SUMS` and no attestation. The owner kit
+  records the downloaded files' sha256 values instead:
+
+| File | sha256 |
+|---|---|
+| `rmedia-cli-main-x86_64-unknown-linux-gnu.tar.gz` | `4c0f56c81b3e896b90933d7e53d769c4ae58fea221199f46a4bc76481de0ebeb` |
+| `rmedia-cli-main-x86_64-pc-windows-msvc.zip` | `7e81bc142602dc75e14a5ce8adbcacac87026fe48cff586e845070ec53ce6a84` |
+| `rmedia_0.6.0_x64_en-US.msi` | `3b18aa54856fcfb681e55cc23f7a86aa3579f27699fa16fa727b0a302f75f035` |
+| `rmedia_0.6.0_x64-setup.exe` | `becc95b04b6173918834f68c71c676fb5bd072f6ae8ced861e5db23743b101bf` |
+| `rmedia_0.6.0_amd64.deb` | `9e5b6426d8fa82b07118ada52fd41418ea6d78be0f44397935c8ea7d7db6f7ce` |
+| `rmedia_0.6.0_amd64.AppImage` | `ee76cbb6872b9adffbe450de03290b3f1e4565d469ec0394ce4574646c543109` |
+
+The packaged CLI and `rmedia-ffmpeg` made the runbook's part 2 test videos (`tc-ndf.mov`, 25
+fps from `01:00:00:00`; `tc-df.mov`, 29.97 DF from `01:00:00;00`; 2 minutes each). Their dry runs
+resolve `01:01:00;02` → frame 1800 and `01:00:21:13` → frame 538. SC-007 itself (parts 3–5)
+is open.

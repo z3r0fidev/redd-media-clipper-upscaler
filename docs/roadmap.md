@@ -4,7 +4,7 @@ This page is the single list of what is done, what is next and what is planned. 
 (`README.md`, `CLAUDE.md`, `specs/002-mobile-upscale/progress.md`) must agree with it. Task IDs
 refer to `specs/002-mobile-upscale/tasks.md`, which is the source of truth for 002 progress.
 
-Last updated: 2026-12-11.
+Last updated: 2026-12-14.
 
 ## Status at a Glance
 
@@ -435,7 +435,9 @@ security and code-review lows, then 005.
 - [ ] Release `v0.6.0` (006): version 0.6.0 is set and the [notes](releases/0.6.0.md) are
   ready (2026-12-11). Before the tag: owner check SC-007
   ([runbook](operations/cut-lists-owner-checks.md); any difference from research R4/R8 fixed
-  first) and the Windows desktop smoke test above.
+  first) and the Windows desktop smoke test above. A release dry run on 2026-12-12 (run
+  49003251022) built 0.6.0 for the owner check. It found that Tauri 2.13's `linuxdeploy` helpers
+  broke the checksums job; fixed in `1701cc8`, to be confirmed by the next release build.
 - [ ] Windows code signing with Azure Artifact Signing (US organisation, decided 2026-10-27):
   account and identity validation by the owner, then a signing step in `release.yml`.
 - [ ] Manual desktop QA on Windows hardware (Windows paths and Job Object handling are unverified;
