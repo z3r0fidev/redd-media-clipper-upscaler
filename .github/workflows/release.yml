@@ -143,6 +143,8 @@ jobs:
             apps/desktop/src-tauri/target/release/bundle/**/*.AppImage
             apps/desktop/src-tauri/target/release/bundle/**/*.exe
             apps/desktop/src-tauri/target/release/bundle/**/*.msi
+            # Tauri 2.13's bundler keeps its linuxdeploy helpers here; they are not ours to ship.
+            !apps/desktop/src-tauri/target/release/bundle/appimage/tools/**
             dist/*.tar.gz
             dist/*.zip
           if-no-files-found: error

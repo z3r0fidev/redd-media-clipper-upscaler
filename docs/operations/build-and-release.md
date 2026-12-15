@@ -341,7 +341,9 @@ Steps per platform:
    NCNN-LICENSE.txt,GLSLANG-LICENSE.txt,GIFSICLE-NOTICE.md,GIFSICLE-COPYING.txt}`; with gifski,
    also `rmedia-gifski` and `GIFSKI-{NOTICE.md,LICENSE.txt,DEPS.md}`.
 10. Upload the `.deb`, `.AppImage`, `.exe`, `.msi`, and archives as artifact `rmedia-<triple>`.
-   The upload fails if no files are found.
+   The upload fails if no files are found. It leaves out `bundle/appimage/tools/`, where Tauri
+   2.13's bundler keeps its own `linuxdeploy` AppImages; otherwise the checksums job counts 8
+   files instead of 6 and fails (first seen in run 49003251022, 2026-12-12).
 
 Then one `checksums` job (security L2) downloads both artifacts and:
 
