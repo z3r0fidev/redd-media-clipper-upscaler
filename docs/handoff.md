@@ -1,6 +1,6 @@
 # Session Handoff
 
-Last updated: 2026-12-14. Written at each session close
+Last updated: 2026-12-21 (release dry run confirmed; written 2026-12-14). Written at each session close
 ([Closing a session](operations/session-close.md), step 6); it replaces the previous handoff.
 
 ## 1. Goal
@@ -26,11 +26,11 @@ The session ended by building the owner's SC-007 kit.
 - **CI on `main`**:
   - green on `37b5ed6` (run 48943782415, every job, Windows included);
   - `dc05d7c`'s Ubuntu 22.04 job failed on a test-fixture race, fixed in `37b5ed6`;
-  - the close commits (`1701cc8` and the docs commit) were pushed at close; see the report for
-    their CI.
+  - green on the close commit `f8d6b8f` (run 49464577284, every job).
 - **Release workflow**: the dry run 49003251022 on `37b5ed6` built every package, but its
-  `checksums` job failed (section 5). The fix, `1701cc8`, is unproven until the next
-  `release.yml` run.
+  `checksums` job failed (section 5). The fix, `1701cc8`, is confirmed: dry run 49583264766 on
+  `f8d6b8f` (2026-12-15) passed every job, and `checksums` found the 6 release files and wrote
+  `SHA256SUMS`, the SBOM and the attestation.
 - **SC-007 kit**: in `~/Downloads/rmedia-0.6.0-sc007/` (see `README-SC007.txt` there). It
   holds:
   - the Linux CLI unpacked, the Windows CLI zip and the 0.6.0 desktop installers;
@@ -91,7 +91,7 @@ The session ended by building the owner's SC-007 kit.
     `bundle/**/*.AppImage` took them.
   - Effect: the run has no `SHA256SUMS` and no attestation. Without the fix, the tag build would
     have failed the same way.
-  - Fix: `1701cc8`.
+  - Fix: `1701cc8`, confirmed by dry run 49583264766 (2026-12-15).
 - **My CI watchers misfired twice**:
   - one stopped on Dependabot runs, because it filtered by commit but not by workflow;
   - one looped forever, because `pgrep -f` matched its own command line.
@@ -105,18 +105,16 @@ The session ended by building the owner's SC-007 kit.
 
 ## 6. Next Steps
 
-1. Run a `release.yml` dispatch on `main` to confirm `1701cc8`: the `checksums` job finds 6
-   files and attests them.
-2. Owner check SC-007 (`docs/operations/cut-lists-owner-checks.md`, kit in
+1. Owner check SC-007 (`docs/operations/cut-lists-owner-checks.md`, kit in
    `~/Downloads/rmedia-0.6.0-sc007/`, starting at part 3). Fix any difference from research
    R4/R8 before the tag.
-3. Windows desktop smoke test with the 0.6.0 installers from the kit. It covers the Tauri 2.13
+2. Windows desktop smoke test with the 0.6.0 installers from the kit. It covers the Tauri 2.13
    and `process-wrap` 11 updates.
-4. Tag `v0.6.0`, verify the tag build's checksums and attestations, and publish the GitHub
+3. Tag `v0.6.0`, verify the tag build's checksums and attestations, and publish the GitHub
    release, after asking the owner. Then mark the notes released and update `CLAUDE.md` and the
    roadmap.
-5. Dependabot PRs #53, #54, #56, #57 and #58: rebase or re-run them, and merge the green ones.
+4. Dependabot PRs #53, #54, #56, #57 and #58: rebase or re-run them, and merge the green ones.
    Run `cargo xtask notices` after each lockfile change.
-6. Housekeeping: the stale `crates/rmedia-core/bindings/` and roadmap item 30.
-7. Owner checks still open: a Reddit comment GIF upload, the 002 two-phone test, +3 VMAF on real
+5. Housekeeping: the stale `crates/rmedia-core/bindings/` and roadmap item 30.
+6. Owner checks still open: a Reddit comment GIF upload, the 002 two-phone test, +3 VMAF on real
    footage, and Windows code signing setup.

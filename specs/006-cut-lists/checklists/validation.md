@@ -115,8 +115,10 @@ check:
   `rmedia_0.6.0_*`.
 - The `checksums` job failed: it found 8 release files instead of 6. Tauri 2.13's bundler keeps
   two `linuxdeploy` AppImages in `bundle/appimage/tools/`, and the upload pattern picked them
-  up. Fixed in `1701cc8`: the upload now leaves that folder out. The next release build
-  confirms the fix.
+  up. Fixed in `1701cc8`: the upload now leaves that folder out. Confirmed 2026-12-15 by a
+  second dispatch (`f8d6b8f`, run 49583264766): every job passed, and `checksums` found exactly
+  the 6 release files and wrote `SHA256SUMS`, the SBOM and the attestation. That run's packages
+  are a check only; the tag build makes the release files.
 - Because that job failed, the run has no `SHA256SUMS` and no attestation. The owner kit
   records the downloaded files' sha256 values instead:
 
