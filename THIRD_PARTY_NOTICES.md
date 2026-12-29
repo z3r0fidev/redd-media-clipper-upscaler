@@ -17065,7 +17065,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### field-offset 0.3.6
+### field-offset 0.3.8
 
 License: MIT OR Apache-2.0
 
